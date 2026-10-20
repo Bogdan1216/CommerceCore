@@ -3,10 +3,12 @@
 ## Current state and scope
 
 CommerceCore currently contains a Java 21 / Spring Boot 4.1.1 root Maven
-foundation and Catalog service bootstrap with Actuator health checking. No catalog
-domain functionality, persistence, checkout flow, frontend application, or
-infrastructure is implemented. The sections below define the planned architecture
-and constraints for future implementation.
+foundation and Catalog service bootstrap with Actuator health checking and
+PostgreSQL/JPA persistence configuration. No catalog schema, domain entities,
+business functionality, checkout flow, frontend application, or provisioned
+infrastructure exists. Flyway schema management and PostgreSQL integration tests
+are deferred. The sections below define the planned architecture and constraints
+for future implementation.
 
 The architecture supports the project's portfolio and learning objective of
 demonstrating distributed-systems engineering. Accepted decisions are recorded in

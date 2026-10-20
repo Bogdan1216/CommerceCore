@@ -11,10 +11,18 @@ for demonstrating professional Java and Spring backend engineering.
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
 
-Catalog currently contains only application bootstrap, Actuator health checking
-at `/actuator/health`, and application startup/HTTP smoke tests. No catalog domain
-functionality or persistence exists yet. No frontend application or infrastructure
-is implemented.
+Catalog contains application bootstrap, Actuator health checking at
+`/actuator/health`, PostgreSQL/JPA persistence configuration, and HTTP smoke tests.
+No catalog schema, domain entities, or business functionality exists yet. Schema
+management will be introduced in a subsequent Flyway step. No frontend application
+or provisioned infrastructure is implemented.
+
+Running Catalog requires an existing PostgreSQL database. Set `CATALOG_DB_URL`
+(default: `jdbc:postgresql://localhost:5432/commercecore_catalog`),
+`CATALOG_DB_USERNAME`, and `CATALOG_DB_PASSWORD` in the process environment.
+Credentials have no defaults. Hibernate automatic DDL is disabled (`none`), and
+Open EntityManager in View is disabled. The HTTP smoke tests exclude datasource
+auto-configuration; they do not test PostgreSQL connectivity or JPA persistence.
 
 The root build requires JDK 21. The Maven Wrapper downloads and uses Maven
 3.10.0; a global Maven installation is not required.
@@ -53,7 +61,7 @@ contracts. Cross-service database access and shared domain entities are forbidde
 | `notification-service` | Customer notifications |
 | `api-gateway` | External entry point and routing |
 
-Technology roadmap: PostgreSQL, Redis, Kafka, Docker, Docker Compose,
+Further technology roadmap: Redis, Kafka, Docker, Docker Compose,
 Testcontainers, Stripe test mode, React, TypeScript, Prometheus, Grafana,
 distributed tracing, and GitHub Actions. None is integrated yet.
 
