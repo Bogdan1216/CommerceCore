@@ -5,12 +5,16 @@ for demonstrating professional Java and Spring backend engineering.
 
 ## Currently implemented
 
-- Root Maven parent/aggregator (`pom` packaging), with no application modules.
+- Root Maven parent/aggregator (`pom` packaging) with `catalog-service` as its
+  first Spring Boot service.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
 
-There are no running services, frontend application, infrastructure, or tests yet.
+Catalog currently contains only application bootstrap, Actuator health checking
+at `/actuator/health`, and application startup/HTTP smoke tests. No catalog domain
+functionality or persistence exists yet. No frontend application or infrastructure
+is implemented.
 
 The root build requires JDK 21. The Maven Wrapper downloads and uses Maven
 3.10.0; a global Maven installation is not required.
@@ -29,7 +33,8 @@ Unix/macOS/Linux:
 ./mvnw verify
 ```
 
-At this stage, these commands validate/build the parent project only.
+`validate` checks the reactor configuration; `verify` builds the parent and
+Catalog module and runs its tests.
 
 ## Planned
 
