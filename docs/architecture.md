@@ -1,0 +1,174 @@
+# CommerceCore Architecture
+
+## Current state and scope
+
+CommerceCore currently contains a Java 21 / Spring Boot 4.1.1 root Maven
+foundation. No services, checkout flow, frontend application, or infrastructure
+are implemented. This document defines the planned architecture and constraints
+for future implementation; it does not describe working functionality.
+
+The architecture supports the project's portfolio and learning objective of
+demonstrating distributed-systems engineering. Accepted decisions are recorded in
+[ADR 0001](decisions/0001-microservice-boundaries.md),
+[ADR 0002](decisions/0002-database-per-service.md), and
+[ADR 0003](decisions/0003-incremental-infrastructure.md).
+
+## Planned components
+
+### API Gateway
+
+`api-gateway` will provide the external backend entry point and route incoming
+requests. Future responsibilities include authentication/token propagation and
+cross-cutting HTTP concerns. It must contain no domain business logic.
+
+### Identity Service
+
+`identity-service` owns user accounts, credentials, authentication, and profiles.
+It does not own carts, orders, payments, catalog products, or inventory.
+
+### Catalog Service
+
+`catalog-service` owns products, categories, product names, descriptions,
+metadata, and prices. It must not own physical stock quantities.
+
+### Inventory Service
+
+`inventory-service` owns stock quantities, availability, stock reservations,
+reservation release, inventory commit, and stock adjustments.
+
+Catalog represents product information and relatively stable commercial data.
+Inventory represents highly mutable operational state with concurrency
+requirements. Keeping them separate makes stock invariants an explicit service
+responsibility. Simultaneous purchases must never oversell stock.
+
+### Cart Service
+
+`cart-service` owns shopping carts, cart items, and temporary shopping state.
+A cart is not an order. Cart prices must not be treated as authoritative at
+checkout; the backend must retrieve or validate authoritative Catalog data.
+
+### Order Service
+
+`order-service` owns order creation, state, lifecycle, history, and commercial
+snapshots needed to preserve historical order data. An existing order's recorded
+product name or price must not change when Catalog changes later.
+
+### Payment Service
+
+`payment-service` owns payment attempts, payment state, provider integration,
+future Stripe integration in test mode, and future webhook processing. It does
+not own the order lifecycle. Raw card details must never be stored, and future
+Stripe webhook handling must verify signatures.
+
+### Notification Service
+
+`notification-service` owns customer notifications, future email/SMS delivery,
+relevant asynchronous event handling, and delivery status where appropriate.
+Notification failure must not invalidate an otherwise successful order.
+
+## Planned topology
+
+All components and persistence boundaries below are planned. Arrows from the
+gateway show intended routing, not an implemented checkout dependency graph.
+Persistence nodes denote logical ownership, not dedicated physical servers or
+a requirement to add storage before a service needs it.
+
+```mermaid
+flowchart TB
+    client[Client / React Frontend] --> gateway[API Gateway]
+    gateway --> identity[Identity Service]
+    gateway --> catalog[Catalog Service]
+    gateway --> inventory[Inventory Service]
+    gateway --> cart[Cart Service]
+    gateway --> orders[Order Service]
+    gateway --> payment[Payment Service]
+    gateway --> notification[Notification Service]
+    identity --> identityStore[(Identity-owned persistence)]
+    catalog --> catalogStore[(Catalog-owned persistence)]
+    inventory --> inventoryStore[(Inventory-owned persistence)]
+    cart --> cartStore[(Cart-owned persistence)]
+    orders --> orderStore[(Order-owned persistence)]
+    payment --> paymentStore[(Payment-owned persistence)]
+    notification --> notificationStore[(Notification-owned persistence)]
+```
+
+## Data ownership
+
+Every service owns its persistence boundary. Cross-service database access is
+forbidden: no service may directly query another service's tables. JPA entities
+are private implementation details; sharing JPA or domain entities between
+services is forbidden. Services communicate through explicit HTTP or event
+contracts, not shared persistence models.
+
+Database per service means logical ownership and isolation. It does not require
+a separate physical PostgreSQL server or container per service in every
+environment. Local development may use one PostgreSQL server hosting multiple
+isolated databases, provided service access boundaries remain enforced.
+Cross-service consistency must not rely on distributed transactions.
+
+## Future communication
+
+- **Synchronous HTTP:** use when the caller needs an immediate result. Not every
+  service interaction should be synchronous; call chains introduce availability
+  and latency dependencies.
+- **Asynchronous events:** use when loose coupling, retries, and eventual
+  consistency suit the workflow. Kafka is planned but not implemented and will
+  be introduced only for a concrete asynchronous requirement.
+
+There is no current requirement for gRPC; it is not selected.
+
+## Future checkout flow
+
+The conceptual sequence is:
+
+1. Read the cart.
+2. Retrieve or validate authoritative product information and prices.
+3. Reserve inventory.
+4. Create or establish order state.
+5. Initiate payment.
+6. Confirm successful checkout after the required outcomes are known.
+
+Checkout does not exist yet. This sequence does not select an orchestrator or
+Saga implementation. Partial failures may require compensating actions.
+Reservations must eventually be released if checkout cannot complete. Payment
+may fail or time out, so an unknown payment outcome must be reconciled before
+assuming that no charge occurred.
+
+## Concurrent purchase invariant
+
+If two customers simultaneously attempt to buy the final available unit, at
+most one reservation may succeed for that unit. Available stock must always
+satisfy `available stock >= 0`.
+
+Optimistic locking, pessimistic locking, or another database-safe strategy will
+be evaluated when Inventory Service is implemented. No strategy is selected
+yet. The chosen behavior must be verified with concurrent integration tests.
+
+## Future reliability requirements
+
+These properties are requirements for later implementation, not present features.
+
+| Property | Purpose in CommerceCore |
+| --- | --- |
+| Idempotency | Repeated checkout, reservation, and payment requests must not repeat business effects. |
+| Eventual consistency | Order, inventory, and payment state may converge over time across service boundaries. |
+| Inventory reservation | Hold stock during checkout without allowing simultaneous buyers to oversell it. |
+| Compensating actions | Release reservations and resolve other completed steps when checkout cannot finish. |
+| Transactional outbox | Publish required events reliably alongside local state changes when such publication is needed. |
+| Duplicate-event handling | Repeated events must not repeat stock changes, order transitions, or notification effects. |
+| Webhook idempotency | Repeated provider callbacks must not repeat payment or order effects. |
+| Timeouts | Bound remote waits and preserve a recoverable state when the outcome is unknown. |
+| Retries | Recover from transient failures without duplicate charges or state transitions. |
+| Observability | Expose logs, metrics, and health information to diagnose failures across services. |
+| Distributed tracing | Follow a checkout request through service calls and asynchronous work. |
+| CI/CD | Automate meaningful builds, tests, and later delivery checks as implementations appear. |
+
+### Payment failure scenario
+
+Future payment integration must assume requests can fail, network calls can
+time out, clients can retry, provider callbacks/webhooks can be duplicated, and
+events can arrive more than once. Duplicate payment notifications must not
+create duplicate business effects. Retries must not create duplicate charges or
+order transitions. Failed checkout must not permanently strand reservations,
+and partial failures must leave the system recoverable. The mechanisms for
+achieving these guarantees will be selected when the workflow is implemented.
