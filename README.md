@@ -12,11 +12,21 @@ for demonstrating professional Java and Spring backend engineering.
 
 There are no running services, frontend application, infrastructure, or tests yet.
 
-The root build requires JDK 21 and Maven 3.6.3 or later:
+The root build requires JDK 21. The Maven Wrapper downloads and uses Maven
+3.10.0; a global Maven installation is not required.
+
+Windows:
+
+```powershell
+.\mvnw.cmd validate
+.\mvnw.cmd verify
+```
+
+Unix/macOS/Linux:
 
 ```shell
-mvn validate
-mvn verify
+./mvnw validate
+./mvnw verify
 ```
 
 At this stage, these commands validate/build the parent project only.
