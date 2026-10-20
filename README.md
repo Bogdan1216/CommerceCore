@@ -13,16 +13,27 @@ for demonstrating professional Java and Spring backend engineering.
 
 Catalog contains application bootstrap, Actuator health checking at
 `/actuator/health`, PostgreSQL/JPA persistence configuration, and HTTP smoke tests.
-No catalog schema, domain entities, or business functionality exists yet. Schema
-management will be introduced in a subsequent Flyway step. No frontend application
-or provisioned infrastructure is implemented.
+Flyway is now Catalog's schema migration mechanism. V1 creates an empty `catalog`
+schema; no domain tables, entities, or business functionality exist yet. No frontend
+application or provisioned infrastructure is implemented.
 
 Running Catalog requires an existing PostgreSQL database. Set `CATALOG_DB_URL`
 (default: `jdbc:postgresql://localhost:5432/commercecore_catalog`),
 `CATALOG_DB_USERNAME`, and `CATALOG_DB_PASSWORD` in the process environment.
 Credentials have no defaults. Hibernate automatic DDL is disabled (`none`), and
 Open EntityManager in View is disabled. The HTTP smoke tests exclude datasource
-auto-configuration; they do not test PostgreSQL connectivity or JPA persistence.
+auto-configuration; they do not test PostgreSQL connectivity, JPA persistence, or
+migrations. Migration execution against real PostgreSQL will be verified in the
+next Testcontainers step.
+
+Migrations live in `services/catalog-service/src/main/resources/db/migration/`
+and run in version order using the application datasource. Flyway records history
+in `public`; V1 creates the `catalog` schema used by Hibernate. The configured
+database user needs permission to create that schema and maintain Flyway history.
+Committed/applied migrations are immutable: future changes require new migration
+files, never edits to existing migrations. Hibernate must match mapped entities
+to the migrated schema, not evolve it; DDL remains `none` while no entities exist,
+with mapping validation to be enabled when entities are introduced.
 
 The root build requires JDK 21. The Maven Wrapper downloads and uses Maven
 3.10.0; a global Maven installation is not required.
