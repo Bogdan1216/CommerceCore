@@ -20,6 +20,7 @@ import com.commercecore.catalog.application.GetProductByIdService;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
 import com.commercecore.catalog.application.InvalidProductInputException;
 import com.commercecore.catalog.application.ListCategoriesService;
+import com.commercecore.catalog.application.ListProductsService;
 import com.commercecore.catalog.application.ProductNotFoundException;
 import com.commercecore.catalog.application.UpdateCategoryCommand;
 import com.commercecore.catalog.application.UpdateCategoryService;
@@ -64,6 +65,7 @@ class CatalogDatabaseIntegrationTests {
     private final GetCategoryByIdService getCategoryByIdService;
     private final GetProductByIdService getProductByIdService;
     private final ListCategoriesService listCategoriesService;
+    private final ListProductsService listProductsService;
     private final UpdateCategoryService updateCategoryService;
     private final DeleteCategoryService deleteCategoryService;
 
@@ -72,7 +74,7 @@ class CatalogDatabaseIntegrationTests {
                                     CategoryRepository categoryRepository, ProductRepository productRepository,
                                     CreateCategoryService createCategoryService, CreateProductService createProductService,
                                     GetCategoryByIdService getCategoryByIdService, GetProductByIdService getProductByIdService,
-                                    ListCategoriesService listCategoriesService,
+                                    ListCategoriesService listCategoriesService, ListProductsService listProductsService,
                                     UpdateCategoryService updateCategoryService,
                                     DeleteCategoryService deleteCategoryService) {
         this.jdbcTemplate = jdbcTemplate;
@@ -84,6 +86,7 @@ class CatalogDatabaseIntegrationTests {
         this.getCategoryByIdService = getCategoryByIdService;
         this.getProductByIdService = getProductByIdService;
         this.listCategoriesService = listCategoriesService;
+        this.listProductsService = listProductsService;
         this.updateCategoryService = updateCategoryService;
         this.deleteCategoryService = deleteCategoryService;
     }
@@ -395,6 +398,60 @@ class CatalogDatabaseIntegrationTests {
         assertThatThrownBy(() -> getProductByIdService.get(id))
                 .isInstanceOf(ProductNotFoundException.class)
                 .hasMessageContaining(id.toString());
+    }
+
+    @Test
+    @Transactional
+    void shouldReturnEmptyProductListForEmptyCatalog() {
+        assertThat(listProductsService.list(null)).isEmpty();
+    }
+
+    @Test
+    @Transactional
+    void shouldReturnEmptyProductListForCategoryWithoutProducts() {
+        Category category = persistProductCategory("empty-product-category");
+
+        assertThat(listProductsService.list(category.getId())).isEmpty();
+    }
+
+    @Test
+    @Transactional
+    void shouldReturnEmptyProductListForUnknownCategory() {
+        assertThat(listProductsService.list(UUID.randomUUID())).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"all", "category"})
+    @Transactional
+    void shouldListProductsInNameThenIdOrderWithOptionalCategoryFilter(String scope) {
+        Category books = persistProductCategory("list-product-books");
+        Category music = persistProductCategory("list-product-music");
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        UUID guideId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID firstBookId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        UUID secondBookId = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        UUID albumId = UUID.fromString("00000000-0000-0000-0000-000000000004");
+        productRepository.saveAllAndFlush(List.of(
+                new Product(guideId, books, "GUIDE-1", "Guide", "guide", null,
+                        BigDecimal.TEN, "USD", timestamp, timestamp),
+                new Product(secondBookId, books, "BOOK-2", "Book", "book-two", null,
+                        BigDecimal.TEN, "USD", timestamp, timestamp),
+                new Product(firstBookId, books, "BOOK-1", "Book", "book-one", null,
+                        BigDecimal.TEN, "USD", timestamp, timestamp),
+                new Product(albumId, music, "ALBUM-1", "Album", "album", null,
+                        BigDecimal.TEN, "USD", timestamp, timestamp)));
+        entityManager.clear();
+
+        List<Product> products = listProductsService.list(scope.equals("all") ? null : books.getId());
+
+        if (scope.equals("all")) {
+            assertThat(products).extracting(Product::getId)
+                    .containsExactly(albumId, firstBookId, secondBookId, guideId);
+        } else {
+            assertThat(products).extracting(Product::getId).containsExactly(firstBookId, secondBookId, guideId);
+            assertThat(products).allSatisfy(product ->
+                    assertThat(product.getCategory().getId()).isEqualTo(books.getId()));
+        }
     }
 
     @Test
