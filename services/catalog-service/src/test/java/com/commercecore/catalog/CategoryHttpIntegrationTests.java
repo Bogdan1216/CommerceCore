@@ -256,6 +256,62 @@ class CategoryHttpIntegrationTests {
         assertThat(categoryRepository.findById(id).orElseThrow().getName()).isEqualTo("New Books");
     }
 
+    @Test
+    void shouldDeleteCategoryAndReturnNoContent() throws IOException, InterruptedException {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(id, "Books", "books", timestamp, timestamp));
+
+        HttpResponse<String> response = delete(id.toString());
+
+        assertThat(response.statusCode()).isEqualTo(204);
+        assertThat(response.body()).isEmpty();
+        assertThat(categoryRepository.findById(id)).isEmpty();
+    }
+
+    @Test
+    void shouldReturnNotFoundProblemWhenDeletingUnknownCategory() throws IOException, InterruptedException {
+        HttpResponse<String> response = delete(UUID.randomUUID().toString());
+
+        assertProblem(response, 404, "Category not found");
+        assertThat(JsonPath.<String>read(response.body(), "$.detail"))
+                .isEqualTo("No category exists with the requested ID.");
+    }
+
+    @Test
+    void shouldReturnBadRequestProblemWhenDeletingMalformedCategoryId() throws IOException, InterruptedException {
+        assertProblem(delete("not-a-uuid"), 400, "Bad Request");
+    }
+
+    @Test
+    void shouldDeleteOnlyRequestedCategoryThroughHttp() throws IOException, InterruptedException {
+        UUID deletedId = UUID.randomUUID();
+        UUID retainedId = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAllAndFlush(List.of(
+                new Category(deletedId, "Books", "books", timestamp, timestamp),
+                new Category(retainedId, "Music", "music", timestamp, timestamp)));
+
+        HttpResponse<String> response = delete(deletedId.toString());
+
+        assertThat(response.statusCode()).isEqualTo(204);
+        assertThat(categoryRepository.findById(deletedId)).isEmpty();
+        Category retained = categoryRepository.findById(retainedId).orElseThrow();
+        assertThat(retained.getName()).isEqualTo("Music");
+        assertThat(retained.getSlug()).isEqualTo("music");
+    }
+
+    private HttpResponse<String> delete(String id) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/categories/" + id))
+                .timeout(Duration.ofSeconds(10))
+                .DELETE()
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
     private HttpResponse<String> put(String id, String body) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + "/api/categories/" + id))
