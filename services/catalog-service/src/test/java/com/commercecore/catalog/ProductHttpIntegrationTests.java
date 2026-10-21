@@ -160,6 +160,58 @@ class ProductHttpIntegrationTests {
         assertThat(productRepository.findBySlug(" Java-Book ").orElseThrow().getId()).isEqualTo(id);
     }
 
+    @Test
+    void shouldGetExistingProductById() throws IOException, InterruptedException {
+        UUID categoryId = createCategory();
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-01-01T10:00:00Z");
+        Instant updatedAt = Instant.parse("2026-01-02T11:00:00Z");
+        Category category = categoryRepository.findById(categoryId).orElseThrow();
+        productRepository.saveAndFlush(new Product(id, category, "BOOK-001", "Java Book", "java-book",
+                "A Java guide", new BigDecimal("29.9000"), "USD", createdAt, updatedAt));
+
+        HttpResponse<String> response = get(id.toString());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
+        assertThat(JsonPath.<String>read(response.body(), "$.id")).isEqualTo(id.toString());
+        assertThat(JsonPath.<String>read(response.body(), "$.categoryId")).isEqualTo(categoryId.toString());
+        assertThat(JsonPath.<String>read(response.body(), "$.sku")).isEqualTo("BOOK-001");
+        assertThat(JsonPath.<String>read(response.body(), "$.name")).isEqualTo("Java Book");
+        assertThat(JsonPath.<String>read(response.body(), "$.slug")).isEqualTo("java-book");
+        assertThat(JsonPath.<String>read(response.body(), "$.description")).isEqualTo("A Java guide");
+        assertThat(JsonPath.parse(response.body()).read("$.price", BigDecimal.class))
+                .isEqualByComparingTo(new BigDecimal("29.9000"));
+        assertThat(JsonPath.<String>read(response.body(), "$.currency")).isEqualTo("USD");
+        assertThat(Instant.parse(JsonPath.read(response.body(), "$.createdAt"))).isEqualTo(createdAt);
+        assertThat(Instant.parse(JsonPath.read(response.body(), "$.updatedAt"))).isEqualTo(updatedAt);
+    }
+
+    @Test
+    void shouldReturnNotFoundProblemForUnknownProductId() throws IOException, InterruptedException {
+        HttpResponse<String> response = get(UUID.randomUUID().toString());
+
+        assertProblem(response, 404, "Product not found");
+        assertThat(JsonPath.<String>read(response.body(), "$.detail"))
+                .isEqualTo("No product exists with the requested ID.");
+    }
+
+    @Test
+    void shouldReturnBadRequestProblemForMalformedProductId() throws IOException, InterruptedException {
+        assertProblem(get("not-a-uuid"), 400, "Bad Request");
+    }
+
+    private HttpResponse<String> get(String id) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/products/" + id))
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
     private UUID createCategory() {
         Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
         return categoryRepository.saveAndFlush(new Category(UUID.randomUUID(), "Books", "books", timestamp, timestamp))

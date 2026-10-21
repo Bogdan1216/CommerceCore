@@ -6,6 +6,7 @@ import com.commercecore.catalog.application.DuplicateProductSkuException;
 import com.commercecore.catalog.application.DuplicateProductSlugException;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
 import com.commercecore.catalog.application.InvalidProductInputException;
+import com.commercecore.catalog.application.ProductNotFoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -71,6 +72,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "A product with this slug already exists.");
         problem.setTitle("Duplicate product slug");
+        return problem;
+    }
+
+    @ExceptionHandler(ProductNotFoundException.class)
+    public ProblemDetail handleProductNotFound(ProductNotFoundException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
+                "No product exists with the requested ID.");
+        problem.setTitle("Product not found");
         return problem;
     }
 
