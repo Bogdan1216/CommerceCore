@@ -2,11 +2,18 @@ package com.commercecore.catalog;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Stream;
 
+import com.commercecore.catalog.application.CreateCategoryCommand;
+import com.commercecore.catalog.application.CreateCategoryService;
+import com.commercecore.catalog.application.DuplicateCategorySlugException;
+import com.commercecore.catalog.application.InvalidCategoryInputException;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -17,6 +24,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -29,13 +37,16 @@ class CatalogDatabaseIntegrationTests {
     private final JdbcTemplate jdbcTemplate;
     private final EntityManager entityManager;
     private final CategoryRepository categoryRepository;
+    private final CreateCategoryService createCategoryService;
 
     @Autowired
     CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
-                                    CategoryRepository categoryRepository) {
+                                    CategoryRepository categoryRepository,
+                                    CreateCategoryService createCategoryService) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManager = entityManager;
         this.categoryRepository = categoryRepository;
+        this.createCategoryService = createCategoryService;
     }
 
     @Test
@@ -125,5 +136,80 @@ class CatalogDatabaseIntegrationTests {
     @Transactional
     void shouldReturnEmptyForMissingSlug() {
         assertThat(categoryRepository.findBySlug("missing-category")).isEmpty();
+    }
+
+    @Test
+    void shouldCreateAndCommitCategoryWithoutNormalizingInput() {
+        Instant before = Instant.now();
+        Category created = createCategoryService.create(new CreateCategoryCommand(" Books ", " Books-Slug "));
+        try {
+            assertThat(created.getId()).isNotNull();
+            assertThat(created.getCreatedAt()).isBetween(before, Instant.now());
+            assertThat(created.getUpdatedAt()).isEqualTo(created.getCreatedAt());
+
+            Category persisted = categoryRepository.findById(created.getId()).orElseThrow();
+            assertThat(persisted.getName()).isEqualTo(" Books ");
+            assertThat(persisted.getSlug()).isEqualTo(" Books-Slug ");
+            assertThat(persisted.getCreatedAt()).isNotNull();
+            assertThat(persisted.getUpdatedAt()).isNotNull();
+        } finally {
+            categoryRepository.deleteById(created.getId());
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidCategoryCommands")
+    void shouldRejectInvalidCategoryInputWithoutPersisting(CreateCategoryCommand command) {
+        long countBefore = categoryRepository.count();
+
+        assertThatThrownBy(() -> createCategoryService.create(command))
+                .isInstanceOf(InvalidCategoryInputException.class);
+
+        assertThat(categoryRepository.count()).isEqualTo(countBefore);
+    }
+
+    static Stream<CreateCategoryCommand> invalidCategoryCommands() {
+        return Stream.of(
+                null,
+                new CreateCategoryCommand(null, "books"),
+                new CreateCategoryCommand("Books", null),
+                new CreateCategoryCommand("", "books"),
+                new CreateCategoryCommand(" \t\n", "books"),
+                new CreateCategoryCommand("Books", ""),
+                new CreateCategoryCommand("Books", " \t\n"),
+                new CreateCategoryCommand("n".repeat(121), "books"),
+                new CreateCategoryCommand("Books", "s".repeat(141)));
+    }
+
+    @Test
+    @Transactional
+    void shouldAcceptDatabaseCharacterLimitsWithoutChangingInput() {
+        String name = "\uD83D\uDCDA".repeat(120);
+        String slug = "s".repeat(140);
+
+        Category created = createCategoryService.create(new CreateCategoryCommand(name, slug));
+
+        entityManager.clear();
+        Category persisted = categoryRepository.findById(created.getId()).orElseThrow();
+        assertThat(persisted.getName()).isEqualTo(name);
+        assertThat(persisted.getSlug()).isEqualTo(slug);
+    }
+
+    @Test
+    void shouldRejectDuplicateSlugWithoutCreatingAnotherRow() {
+        Category created = createCategoryService.create(new CreateCategoryCommand("Books", "duplicate-books"));
+        try {
+            long countBefore = categoryRepository.count();
+
+            assertThatThrownBy(() -> createCategoryService.create(
+                    new CreateCategoryCommand("Other books", "duplicate-books")))
+                    .isInstanceOf(DuplicateCategorySlugException.class);
+
+            assertThat(categoryRepository.count()).isEqualTo(countBefore);
+            assertThat(categoryRepository.findBySlug("duplicate-books").orElseThrow().getId())
+                    .isEqualTo(created.getId());
+        } finally {
+            categoryRepository.deleteById(created.getId());
+        }
     }
 }
