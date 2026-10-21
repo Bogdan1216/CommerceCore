@@ -9,10 +9,15 @@ import java.util.stream.Stream;
 import com.commercecore.catalog.application.CategoryNotFoundException;
 import com.commercecore.catalog.application.CreateCategoryCommand;
 import com.commercecore.catalog.application.CreateCategoryService;
+import com.commercecore.catalog.application.CreateProductCommand;
+import com.commercecore.catalog.application.CreateProductService;
 import com.commercecore.catalog.application.DeleteCategoryService;
 import com.commercecore.catalog.application.DuplicateCategorySlugException;
+import com.commercecore.catalog.application.DuplicateProductSkuException;
+import com.commercecore.catalog.application.DuplicateProductSlugException;
 import com.commercecore.catalog.application.GetCategoryByIdService;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
+import com.commercecore.catalog.application.InvalidProductInputException;
 import com.commercecore.catalog.application.ListCategoriesService;
 import com.commercecore.catalog.application.UpdateCategoryCommand;
 import com.commercecore.catalog.application.UpdateCategoryService;
@@ -52,6 +57,7 @@ class CatalogDatabaseIntegrationTests {
     private final EntityManager entityManager;
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
+    private final CreateProductService createProductService;
     private final CreateCategoryService createCategoryService;
     private final GetCategoryByIdService getCategoryByIdService;
     private final ListCategoriesService listCategoriesService;
@@ -61,7 +67,7 @@ class CatalogDatabaseIntegrationTests {
     @Autowired
     CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
                                     CategoryRepository categoryRepository, ProductRepository productRepository,
-                                    CreateCategoryService createCategoryService,
+                                    CreateCategoryService createCategoryService, CreateProductService createProductService,
                                     GetCategoryByIdService getCategoryByIdService,
                                     ListCategoriesService listCategoriesService,
                                     UpdateCategoryService updateCategoryService,
@@ -70,6 +76,7 @@ class CatalogDatabaseIntegrationTests {
         this.entityManager = entityManager;
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
+        this.createProductService = createProductService;
         this.createCategoryService = createCategoryService;
         this.getCategoryByIdService = getCategoryByIdService;
         this.listCategoriesService = listCategoriesService;
@@ -219,6 +226,131 @@ class CatalogDatabaseIntegrationTests {
         assertThat(reloaded.getCurrency()).isEqualTo("USD");
         assertThat(reloaded.getCreatedAt()).isEqualTo(createdAt);
         assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
+    }
+
+    @Test
+    void shouldCreateAndCommitProductWithoutNormalizingInput() {
+        Category category = persistProductCategory("create-product-books");
+        try {
+            Instant before = Instant.now();
+            Product created = createProductService.create(new CreateProductCommand(category.getId(), " Book-SKU ",
+                    " Java Book ", " Java-Book ", " A description ", new BigDecimal("29.9000"), "USD"));
+
+            assertThat(created.getId()).isNotNull();
+            assertThat(created.getCategory().getId()).isEqualTo(category.getId());
+            assertThat(created.getSku()).isEqualTo(" Book-SKU ");
+            assertThat(created.getName()).isEqualTo(" Java Book ");
+            assertThat(created.getSlug()).isEqualTo(" Java-Book ");
+            assertThat(created.getDescription()).isEqualTo(" A description ");
+            assertThat(created.getPrice()).isEqualTo(new BigDecimal("29.9000"));
+            assertThat(created.getCurrency()).isEqualTo("USD");
+            assertThat(created.getCreatedAt()).isBetween(before, Instant.now());
+            assertThat(created.getUpdatedAt()).isEqualTo(created.getCreatedAt());
+
+            Product persisted = productRepository.findById(created.getId()).orElseThrow();
+            assertThat(persisted.getCategory().getId()).isEqualTo(category.getId());
+            assertThat(persisted.getSku()).isEqualTo(created.getSku());
+            assertThat(persisted.getName()).isEqualTo(created.getName());
+            assertThat(persisted.getSlug()).isEqualTo(created.getSlug());
+            assertThat(persisted.getDescription()).isEqualTo(created.getDescription());
+            assertThat(persisted.getPrice()).isEqualTo(created.getPrice());
+            assertThat(persisted.getCurrency()).isEqualTo("USD");
+            assertThat(persisted.getCreatedAt()).isNotNull();
+            assertThat(persisted.getUpdatedAt()).isNotNull();
+        } finally {
+            productRepository.deleteAll(productRepository.findAllByCategoryIdOrderByNameAscIdAsc(category.getId()));
+            categoryRepository.deleteById(category.getId());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RON", "EUR", "USD"})
+    @Transactional
+    void shouldCreateProductWithNullDescriptionAndZeroPrice(String currency) {
+        Category category = persistProductCategory("free-product-books");
+
+        Product created = createProductService.create(new CreateProductCommand(category.getId(), "FREE-BOOK",
+                "Free Book", "free-book", null, BigDecimal.ZERO, currency));
+        entityManager.clear();
+
+        Product persisted = productRepository.findById(created.getId()).orElseThrow();
+        assertThat(persisted.getDescription()).isNull();
+        assertThat(persisted.getPrice()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(persisted.getCurrency()).isEqualTo(currency);
+    }
+
+    @Test
+    void shouldRejectProductCreationForUnknownCategoryWithoutCreatingRow() {
+        UUID categoryId = UUID.randomUUID();
+        long countBefore = productRepository.count();
+
+        assertThatThrownBy(() -> createProductService.create(new CreateProductCommand(categoryId, "BOOK", "Book",
+                "book", null, BigDecimal.TEN, "USD")))
+                .isInstanceOf(CategoryNotFoundException.class).hasMessageContaining(categoryId.toString());
+        assertThat(productRepository.count()).isEqualTo(countBefore);
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidProductCommands")
+    void shouldRejectInvalidProductInputWithoutCreatingRow(CreateProductCommand command) {
+        long countBefore = productRepository.count();
+
+        assertThatThrownBy(() -> createProductService.create(command)).isInstanceOf(InvalidProductInputException.class);
+
+        assertThat(productRepository.count()).isEqualTo(countBefore);
+    }
+
+    static Stream<CreateProductCommand> invalidProductCommands() {
+        UUID id = UUID.randomUUID();
+        return Stream.of(
+                null,
+                new CreateProductCommand(null, "SKU", "Book", "book", null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, null, "Book", "book", null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, " \t\n", "Book", "book", null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, "s".repeat(65), "Book", "book", null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, "SKU", null, "book", null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, "SKU", " \t\n", "book", null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, "SKU", "n".repeat(181), "book", null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, "SKU", "Book", null, null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, "SKU", "Book", " \t\n", null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, "SKU", "Book", "s".repeat(201), null, BigDecimal.TEN, "USD"),
+                new CreateProductCommand(id, "SKU", "Book", "book", null, null, "USD"),
+                new CreateProductCommand(id, "SKU", "Book", "book", null, new BigDecimal("-0.0001"), "USD"),
+                new CreateProductCommand(id, "SKU", "Book", "book", null, BigDecimal.TEN, null),
+                new CreateProductCommand(id, "SKU", "Book", "book", null, BigDecimal.TEN, "usd"),
+                new CreateProductCommand(id, "SKU", "Book", "book", null, BigDecimal.TEN, "US"),
+                new CreateProductCommand(id, "SKU", "Book", "book", null, BigDecimal.TEN, "USDD"),
+                new CreateProductCommand(id, "SKU", "Book", "book", null, BigDecimal.TEN, "U1D"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sku", "slug"})
+    void shouldRejectDuplicateProductIdentifierWithoutCreatingRow(String identifier) {
+        Category category = persistProductCategory("duplicate-product-books");
+        try {
+            Product created = createProductService.create(new CreateProductCommand(category.getId(), "BOOK-SKU",
+                    "Book", "book-slug", null, BigDecimal.TEN, "USD"));
+            long countBefore = productRepository.count();
+            CreateProductCommand duplicate = new CreateProductCommand(category.getId(),
+                    identifier.equals("sku") ? "BOOK-SKU" : "OTHER-SKU", "Other Book",
+                    identifier.equals("slug") ? "book-slug" : "other-slug", null, BigDecimal.TEN, "USD");
+
+            assertThatThrownBy(() -> createProductService.create(duplicate))
+                    .isInstanceOf(identifier.equals("sku")
+                            ? DuplicateProductSkuException.class : DuplicateProductSlugException.class);
+
+            assertThat(productRepository.count()).isEqualTo(countBefore);
+            assertThat(productRepository.findBySku("BOOK-SKU").orElseThrow().getId()).isEqualTo(created.getId());
+            assertThat(productRepository.findBySlug("book-slug").orElseThrow().getId()).isEqualTo(created.getId());
+        } finally {
+            productRepository.deleteAll(productRepository.findAllByCategoryIdOrderByNameAscIdAsc(category.getId()));
+            categoryRepository.deleteById(category.getId());
+        }
+    }
+
+    private Category persistProductCategory(String slug) {
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        return categoryRepository.saveAndFlush(new Category(UUID.randomUUID(), "Books", slug, timestamp, timestamp));
     }
 
     @Test
