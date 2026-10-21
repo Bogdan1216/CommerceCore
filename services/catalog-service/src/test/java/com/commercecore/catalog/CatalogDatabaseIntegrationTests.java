@@ -16,9 +16,11 @@ import com.commercecore.catalog.application.DuplicateCategorySlugException;
 import com.commercecore.catalog.application.DuplicateProductSkuException;
 import com.commercecore.catalog.application.DuplicateProductSlugException;
 import com.commercecore.catalog.application.GetCategoryByIdService;
+import com.commercecore.catalog.application.GetProductByIdService;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
 import com.commercecore.catalog.application.InvalidProductInputException;
 import com.commercecore.catalog.application.ListCategoriesService;
+import com.commercecore.catalog.application.ProductNotFoundException;
 import com.commercecore.catalog.application.UpdateCategoryCommand;
 import com.commercecore.catalog.application.UpdateCategoryService;
 import com.commercecore.catalog.infrastructure.persistence.Category;
@@ -60,6 +62,7 @@ class CatalogDatabaseIntegrationTests {
     private final CreateProductService createProductService;
     private final CreateCategoryService createCategoryService;
     private final GetCategoryByIdService getCategoryByIdService;
+    private final GetProductByIdService getProductByIdService;
     private final ListCategoriesService listCategoriesService;
     private final UpdateCategoryService updateCategoryService;
     private final DeleteCategoryService deleteCategoryService;
@@ -68,7 +71,7 @@ class CatalogDatabaseIntegrationTests {
     CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
                                     CategoryRepository categoryRepository, ProductRepository productRepository,
                                     CreateCategoryService createCategoryService, CreateProductService createProductService,
-                                    GetCategoryByIdService getCategoryByIdService,
+                                    GetCategoryByIdService getCategoryByIdService, GetProductByIdService getProductByIdService,
                                     ListCategoriesService listCategoriesService,
                                     UpdateCategoryService updateCategoryService,
                                     DeleteCategoryService deleteCategoryService) {
@@ -79,6 +82,7 @@ class CatalogDatabaseIntegrationTests {
         this.createProductService = createProductService;
         this.createCategoryService = createCategoryService;
         this.getCategoryByIdService = getCategoryByIdService;
+        this.getProductByIdService = getProductByIdService;
         this.listCategoriesService = listCategoriesService;
         this.updateCategoryService = updateCategoryService;
         this.deleteCategoryService = deleteCategoryService;
@@ -351,6 +355,46 @@ class CatalogDatabaseIntegrationTests {
     private Category persistProductCategory(String slug) {
         Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
         return categoryRepository.saveAndFlush(new Category(UUID.randomUUID(), "Books", slug, timestamp, timestamp));
+    }
+
+    @Test
+    void shouldRetrieveExistingProductWithoutChangingPersistedState() {
+        Category category = persistProductCategory("get-product-books");
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-01-01T10:00:00Z");
+        Instant updatedAt = Instant.parse("2026-01-02T11:00:00Z");
+        try {
+            productRepository.saveAndFlush(new Product(id, category, "GET-BOOK", "Java Book", "get-java-book",
+                    "A Java guide", new BigDecimal("29.9000"), "USD", createdAt, updatedAt));
+            var stateBefore = jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", id);
+
+            Product product = getProductByIdService.get(id);
+
+            assertThat(product.getId()).isEqualTo(id);
+            assertThat(product.getCategory().getId()).isEqualTo(category.getId());
+            assertThat(product.getSku()).isEqualTo("GET-BOOK");
+            assertThat(product.getName()).isEqualTo("Java Book");
+            assertThat(product.getSlug()).isEqualTo("get-java-book");
+            assertThat(product.getDescription()).isEqualTo("A Java guide");
+            assertThat(product.getPrice()).isEqualTo(new BigDecimal("29.9000"));
+            assertThat(product.getCurrency()).isEqualTo("USD");
+            assertThat(product.getCreatedAt()).isEqualTo(createdAt);
+            assertThat(product.getUpdatedAt()).isEqualTo(updatedAt);
+            assertThat(jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", id))
+                    .isEqualTo(stateBefore);
+        } finally {
+            productRepository.deleteById(id);
+            categoryRepository.deleteById(category.getId());
+        }
+    }
+
+    @Test
+    void shouldRejectUnknownProductIdWithNotFoundException() {
+        UUID id = UUID.randomUUID();
+
+        assertThatThrownBy(() -> getProductByIdService.get(id))
+                .isInstanceOf(ProductNotFoundException.class)
+                .hasMessageContaining(id.toString());
     }
 
     @Test
