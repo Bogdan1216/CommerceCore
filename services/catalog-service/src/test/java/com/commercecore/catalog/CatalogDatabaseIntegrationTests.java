@@ -1,5 +1,6 @@
 package com.commercecore.catalog;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -20,10 +21,12 @@ import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
@@ -105,6 +108,74 @@ class CatalogDatabaseIntegrationTests {
                 SELECT count(*) FROM public.flyway_schema_history
                 WHERE version = '2' AND success = true
                 """, Long.class)).isEqualTo(1L);
+    }
+
+    @Test
+    void shouldCreateProductsTableAndRecordSuccessfulMigration() {
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.tables
+                    WHERE table_schema = 'catalog' AND table_name = 'products'
+                )
+                """, Boolean.class)).isTrue();
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM public.flyway_schema_history
+                WHERE version = '3' AND success = true
+                """, Long.class)).isEqualTo(1L);
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM pg_constraint
+                WHERE conrelid = 'catalog.products'::regclass
+                  AND conname = 'fk_products_category' AND contype = 'f'
+                  AND confrelid = 'catalog.categories'::regclass AND confdeltype = 'r'
+                """, Long.class)).isEqualTo(1L);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "SKU-1, other-product, 10.0000, USD, uq_products_sku",
+            "SKU-2, first-product, 10.0000, USD, uq_products_slug",
+            "SKU-2, other-product, -0.0001, USD, ck_products_price_nonnegative",
+            "SKU-2, other-product, 10.0000, usd, ck_products_currency_format"
+    })
+    @Transactional
+    void shouldEnforceProductConstraints(String sku, String slug, BigDecimal price,
+                                         String currency, String constraint) {
+        UUID categoryId = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(categoryId, "Books", "product-books", timestamp, timestamp));
+        insertProduct(categoryId, "SKU-1", "first-product", new BigDecimal("10.0000"), "USD");
+
+        assertThatThrownBy(() -> insertProduct(categoryId, sku, slug, price, currency))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining(constraint);
+    }
+
+    @Test
+    @Transactional
+    void shouldRejectProductWithUnknownCategory() {
+        assertThatThrownBy(() -> insertProduct(UUID.randomUUID(), "SKU-1", "orphan-product", BigDecimal.ZERO, "USD"))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_products_category");
+    }
+
+    @Test
+    @Transactional
+    void shouldRestrictDeletionOfCategoryContainingProduct() {
+        UUID categoryId = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(categoryId, "Books", "restricted-books", timestamp, timestamp));
+        insertProduct(categoryId, "SKU-1", "first-product", BigDecimal.ZERO, "USD");
+
+        assertThatThrownBy(() -> jdbcTemplate.update("DELETE FROM catalog.categories WHERE id = ?", categoryId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("fk_products_category");
+    }
+
+    private void insertProduct(UUID categoryId, String sku, String slug, BigDecimal price, String currency) {
+        jdbcTemplate.update("""
+                INSERT INTO catalog.products (id, category_id, sku, name, slug, price, currency)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), categoryId, sku, "Test product", slug, price, currency);
     }
 
     @Test
