@@ -1,10 +1,16 @@
 package com.commercecore.catalog;
 
+import java.time.Instant;
+import java.util.UUID;
+
+import com.commercecore.catalog.infrastructure.persistence.Category;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -20,10 +26,12 @@ class CatalogDatabaseIntegrationTests {
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
     private final JdbcTemplate jdbcTemplate;
+    private final EntityManager entityManager;
 
     @Autowired
-    CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate) {
+    CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager) {
         this.jdbcTemplate = jdbcTemplate;
+        this.entityManager = entityManager;
     }
 
     @Test
@@ -63,5 +71,27 @@ class CatalogDatabaseIntegrationTests {
                 SELECT count(*) FROM public.flyway_schema_history
                 WHERE version = '2' AND success = true
                 """, Long.class)).isEqualTo(1L);
+    }
+
+    @Test
+    @Transactional
+    void shouldPersistAndReloadCategoryUsingFlywaySchema() {
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-01-01T10:00:00.123456Z");
+        Instant updatedAt = Instant.parse("2026-01-02T11:00:00.654321Z");
+        Category category = new Category(id, "Books", "Books-Unchanged", createdAt, updatedAt);
+
+        entityManager.persist(category);
+        entityManager.flush();
+        entityManager.clear();
+
+        Category reloaded = entityManager.find(Category.class, id);
+
+        assertThat(reloaded).isNotNull();
+        assertThat(reloaded.getId()).isEqualTo(id);
+        assertThat(reloaded.getName()).isEqualTo("Books");
+        assertThat(reloaded.getSlug()).isEqualTo("Books-Unchanged");
+        assertThat(reloaded.getCreatedAt()).isEqualTo(createdAt);
+        assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
     }
 }
