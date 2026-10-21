@@ -8,6 +8,7 @@ import java.util.stream.Stream;
 import com.commercecore.catalog.application.CategoryNotFoundException;
 import com.commercecore.catalog.application.CreateCategoryCommand;
 import com.commercecore.catalog.application.CreateCategoryService;
+import com.commercecore.catalog.application.DeleteCategoryService;
 import com.commercecore.catalog.application.DuplicateCategorySlugException;
 import com.commercecore.catalog.application.GetCategoryByIdService;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
@@ -47,6 +48,7 @@ class CatalogDatabaseIntegrationTests {
     private final GetCategoryByIdService getCategoryByIdService;
     private final ListCategoriesService listCategoriesService;
     private final UpdateCategoryService updateCategoryService;
+    private final DeleteCategoryService deleteCategoryService;
 
     @Autowired
     CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
@@ -54,7 +56,8 @@ class CatalogDatabaseIntegrationTests {
                                     CreateCategoryService createCategoryService,
                                     GetCategoryByIdService getCategoryByIdService,
                                     ListCategoriesService listCategoriesService,
-                                    UpdateCategoryService updateCategoryService) {
+                                    UpdateCategoryService updateCategoryService,
+                                    DeleteCategoryService deleteCategoryService) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManager = entityManager;
         this.categoryRepository = categoryRepository;
@@ -62,6 +65,7 @@ class CatalogDatabaseIntegrationTests {
         this.getCategoryByIdService = getCategoryByIdService;
         this.listCategoriesService = listCategoriesService;
         this.updateCategoryService = updateCategoryService;
+        this.deleteCategoryService = deleteCategoryService;
     }
 
     @Test
@@ -361,6 +365,57 @@ class CatalogDatabaseIntegrationTests {
             assertThat(categoryRepository.findById(id).orElseThrow().getName()).isEqualTo("Renamed Books");
         } finally {
             categoryRepository.deleteById(id);
+        }
+    }
+
+    @Test
+    void shouldDeleteAndCommitExistingCategory() {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(id, "Books", "delete-books", timestamp, timestamp));
+        try {
+            long countBefore = categoryRepository.count();
+
+            deleteCategoryService.delete(id);
+
+            assertThat(categoryRepository.existsById(id)).isFalse();
+            assertThat(categoryRepository.findById(id)).isEmpty();
+            assertThat(categoryRepository.count()).isEqualTo(countBefore - 1);
+        } finally {
+            categoryRepository.deleteById(id);
+        }
+    }
+
+    @Test
+    void shouldRejectDeletionOfUnknownCategory() {
+        UUID id = UUID.randomUUID();
+
+        assertThatThrownBy(() -> deleteCategoryService.delete(id))
+                .isInstanceOf(CategoryNotFoundException.class)
+                .hasMessageContaining(id.toString());
+    }
+
+    @Test
+    void shouldDeleteOnlyRequestedCategory() {
+        UUID deletedId = UUID.randomUUID();
+        UUID retainedId = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-01-01T10:00:00Z");
+        Instant updatedAt = Instant.parse("2026-01-02T10:00:00Z");
+        categoryRepository.saveAllAndFlush(List.of(
+                new Category(deletedId, "Books", "delete-isolated-books", createdAt, updatedAt),
+                new Category(retainedId, "Music", "delete-retained-music", createdAt, updatedAt)));
+        try {
+            deleteCategoryService.delete(deletedId);
+
+            assertThat(categoryRepository.findById(deletedId)).isEmpty();
+            Category retained = categoryRepository.findById(retainedId).orElseThrow();
+            assertThat(retained.getId()).isEqualTo(retainedId);
+            assertThat(retained.getName()).isEqualTo("Music");
+            assertThat(retained.getSlug()).isEqualTo("delete-retained-music");
+            assertThat(retained.getCreatedAt()).isEqualTo(createdAt);
+            assertThat(retained.getUpdatedAt()).isEqualTo(updatedAt);
+        } finally {
+            categoryRepository.deleteAllById(List.of(deletedId, retainedId));
         }
     }
 
