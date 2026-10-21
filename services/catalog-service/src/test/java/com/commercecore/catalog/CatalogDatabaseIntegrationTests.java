@@ -4,9 +4,11 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.stream.Stream;
 
+import com.commercecore.catalog.application.CategoryNotFoundException;
 import com.commercecore.catalog.application.CreateCategoryCommand;
 import com.commercecore.catalog.application.CreateCategoryService;
 import com.commercecore.catalog.application.DuplicateCategorySlugException;
+import com.commercecore.catalog.application.GetCategoryByIdService;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
@@ -38,15 +40,18 @@ class CatalogDatabaseIntegrationTests {
     private final EntityManager entityManager;
     private final CategoryRepository categoryRepository;
     private final CreateCategoryService createCategoryService;
+    private final GetCategoryByIdService getCategoryByIdService;
 
     @Autowired
     CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
                                     CategoryRepository categoryRepository,
-                                    CreateCategoryService createCategoryService) {
+                                    CreateCategoryService createCategoryService,
+                                    GetCategoryByIdService getCategoryByIdService) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManager = entityManager;
         this.categoryRepository = categoryRepository;
         this.createCategoryService = createCategoryService;
+        this.getCategoryByIdService = getCategoryByIdService;
     }
 
     @Test
@@ -211,5 +216,32 @@ class CatalogDatabaseIntegrationTests {
         } finally {
             categoryRepository.deleteById(created.getId());
         }
+    }
+
+    @Test
+    void shouldRetrieveExistingCategoryById() {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(id, "Cameras", "cameras", timestamp, timestamp));
+        try {
+            Category category = getCategoryByIdService.get(id);
+
+            assertThat(category.getId()).isEqualTo(id);
+            assertThat(category.getName()).isEqualTo("Cameras");
+            assertThat(category.getSlug()).isEqualTo("cameras");
+            assertThat(category.getCreatedAt()).isEqualTo(timestamp);
+            assertThat(category.getUpdatedAt()).isEqualTo(timestamp);
+        } finally {
+            categoryRepository.deleteById(id);
+        }
+    }
+
+    @Test
+    void shouldRejectUnknownCategoryIdWithNotFoundException() {
+        UUID categoryId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> getCategoryByIdService.get(categoryId))
+                .isInstanceOf(CategoryNotFoundException.class)
+                .hasMessageContaining(categoryId.toString());
     }
 }
