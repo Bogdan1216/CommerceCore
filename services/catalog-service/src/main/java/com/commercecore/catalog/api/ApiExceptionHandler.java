@@ -2,7 +2,10 @@ package com.commercecore.catalog.api;
 
 import com.commercecore.catalog.application.CategoryNotFoundException;
 import com.commercecore.catalog.application.DuplicateCategorySlugException;
+import com.commercecore.catalog.application.DuplicateProductSkuException;
+import com.commercecore.catalog.application.DuplicateProductSlugException;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
+import com.commercecore.catalog.application.InvalidProductInputException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -20,6 +23,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (exception.getBindingResult().getTarget() instanceof CreateProductRequest) {
+            ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                    "Category ID is required; SKU, name and slug must be nonblank and within their length limits; "
+                            + "price must be nonnegative; currency must contain three uppercase ASCII letters.");
+            problem.setTitle("Invalid product input");
+            return handleExceptionInternal(exception, problem, headers, status, request);
+        }
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
                 "Name must be nonblank and at most 120 characters; slug must be nonblank and at most 140 characters.");
         problem.setTitle("Invalid category input");
@@ -38,6 +48,29 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "A category with this slug already exists.");
         problem.setTitle("Duplicate category slug");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidProductInputException.class)
+    public ProblemDetail handleInvalidProductInput(InvalidProductInputException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+        problem.setTitle("Invalid product input");
+        return problem;
+    }
+
+    @ExceptionHandler(DuplicateProductSkuException.class)
+    public ProblemDetail handleDuplicateProductSku(DuplicateProductSkuException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "A product with this SKU already exists.");
+        problem.setTitle("Duplicate product SKU");
+        return problem;
+    }
+
+    @ExceptionHandler(DuplicateProductSlugException.class)
+    public ProblemDetail handleDuplicateProductSlug(DuplicateProductSlugException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "A product with this slug already exists.");
+        problem.setTitle("Duplicate product slug");
         return problem;
     }
 
