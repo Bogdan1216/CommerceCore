@@ -49,4 +49,19 @@ class CatalogDatabaseIntegrationTests {
                 WHERE version = '1' AND success = true
                 """, Long.class)).isEqualTo(1L);
     }
+
+    @Test
+    void shouldCreateCategoriesTableAndRecordSuccessfulMigration() {
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM information_schema.tables
+                    WHERE table_schema = 'catalog' AND table_name = 'categories'
+                )
+                """, Boolean.class)).isTrue();
+
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM public.flyway_schema_history
+                WHERE version = '2' AND success = true
+                """, Long.class)).isEqualTo(1L);
+    }
 }
