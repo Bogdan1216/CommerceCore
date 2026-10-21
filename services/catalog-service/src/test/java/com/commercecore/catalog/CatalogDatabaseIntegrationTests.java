@@ -19,6 +19,7 @@ import com.commercecore.catalog.application.UpdateCategoryService;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
 import com.commercecore.catalog.infrastructure.persistence.Product;
+import com.commercecore.catalog.infrastructure.persistence.ProductRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -50,6 +51,7 @@ class CatalogDatabaseIntegrationTests {
     private final JdbcTemplate jdbcTemplate;
     private final EntityManager entityManager;
     private final CategoryRepository categoryRepository;
+    private final ProductRepository productRepository;
     private final CreateCategoryService createCategoryService;
     private final GetCategoryByIdService getCategoryByIdService;
     private final ListCategoriesService listCategoriesService;
@@ -58,7 +60,7 @@ class CatalogDatabaseIntegrationTests {
 
     @Autowired
     CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
-                                    CategoryRepository categoryRepository,
+                                    CategoryRepository categoryRepository, ProductRepository productRepository,
                                     CreateCategoryService createCategoryService,
                                     GetCategoryByIdService getCategoryByIdService,
                                     ListCategoriesService listCategoriesService,
@@ -67,6 +69,7 @@ class CatalogDatabaseIntegrationTests {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManager = entityManager;
         this.categoryRepository = categoryRepository;
+        this.productRepository = productRepository;
         this.createCategoryService = createCategoryService;
         this.getCategoryByIdService = getCategoryByIdService;
         this.listCategoriesService = listCategoriesService;
@@ -216,6 +219,77 @@ class CatalogDatabaseIntegrationTests {
         assertThat(reloaded.getCurrency()).isEqualTo("USD");
         assertThat(reloaded.getCreatedAt()).isEqualTo(createdAt);
         assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
+    }
+
+    @Test
+    @Transactional
+    void shouldSaveProductAndFindByIdSkuAndSlug() {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        Category category = new Category(UUID.randomUUID(), "Books", "repository-books", timestamp, timestamp);
+        entityManager.persist(category);
+        productRepository.saveAndFlush(new Product(id, category, "BOOK-001", "Java Book", "java-book",
+                "A Java guide", new BigDecimal("29.9000"), "USD", timestamp, timestamp));
+        entityManager.clear();
+
+        Product byId = productRepository.findById(id).orElseThrow();
+        assertThat(byId.getId()).isEqualTo(id);
+        assertThat(byId.getCategory().getId()).isEqualTo(category.getId());
+        assertThat(byId.getCategory().getName()).isEqualTo("Books");
+        assertThat(byId.getSku()).isEqualTo("BOOK-001");
+        assertThat(byId.getName()).isEqualTo("Java Book");
+        assertThat(byId.getSlug()).isEqualTo("java-book");
+        assertThat(byId.getDescription()).isEqualTo("A Java guide");
+        assertThat(byId.getPrice()).isEqualTo(new BigDecimal("29.9000"));
+        assertThat(byId.getCurrency()).isEqualTo("USD");
+        assertThat(byId.getCreatedAt()).isEqualTo(timestamp);
+        assertThat(byId.getUpdatedAt()).isEqualTo(timestamp);
+
+        entityManager.clear();
+        assertThat(productRepository.findBySku("BOOK-001").orElseThrow().getId()).isEqualTo(id);
+        entityManager.clear();
+        assertThat(productRepository.findBySlug("java-book").orElseThrow().getId()).isEqualTo(id);
+        assertThat(productRepository.existsBySku("BOOK-001")).isTrue();
+        assertThat(productRepository.existsBySlug("java-book")).isTrue();
+    }
+
+    @Test
+    @Transactional
+    void shouldReturnAbsenceForMissingProductSkuAndSlug() {
+        assertThat(productRepository.findBySku("missing-sku")).isEmpty();
+        assertThat(productRepository.findBySlug("missing-slug")).isEmpty();
+        assertThat(productRepository.existsBySku("missing-sku")).isFalse();
+        assertThat(productRepository.existsBySlug("missing-slug")).isFalse();
+    }
+
+    @Test
+    @Transactional
+    void shouldFindOnlyCategoryProductsOrderedByNameThenId() {
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        Category books = new Category(UUID.randomUUID(), "Books", "lookup-books", timestamp, timestamp);
+        Category music = new Category(UUID.randomUUID(), "Music", "lookup-music", timestamp, timestamp);
+        entityManager.persist(books);
+        entityManager.persist(music);
+        UUID cameraId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID firstBookId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        UUID secondBookId = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        productRepository.saveAllAndFlush(List.of(
+                new Product(cameraId, books, "CAM-1", "Camera Guide", "camera-guide", null,
+                        BigDecimal.TEN, "USD", timestamp, timestamp),
+                new Product(secondBookId, books, "BOOK-2", "Book", "book-two", null,
+                        BigDecimal.TEN, "USD", timestamp, timestamp),
+                new Product(firstBookId, books, "BOOK-1", "Book", "book-one", null,
+                        BigDecimal.TEN, "USD", timestamp, timestamp),
+                new Product(UUID.randomUUID(), music, "MUSIC-1", "Album", "album", null,
+                        BigDecimal.TEN, "USD", timestamp, timestamp)));
+        entityManager.clear();
+
+        List<Product> products = productRepository.findAllByCategoryIdOrderByNameAscIdAsc(books.getId());
+
+        assertThat(products).extracting(Product::getId).containsExactly(firstBookId, secondBookId, cameraId);
+        assertThat(products).extracting(Product::getName).containsExactly("Book", "Book", "Camera Guide");
+        assertThat(products).allSatisfy(product ->
+                assertThat(product.getCategory().getId()).isEqualTo(books.getId()));
     }
 
     @Test
