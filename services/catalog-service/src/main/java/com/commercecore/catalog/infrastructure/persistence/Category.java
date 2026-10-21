@@ -41,6 +41,14 @@ public class Category {
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt must not be null");
     }
 
+    public void update(String name, String slug) {
+        String updatedName = Objects.requireNonNull(name, "name must not be null");
+        String updatedSlug = Objects.requireNonNull(slug, "slug must not be null");
+        this.name = updatedName;
+        this.slug = updatedSlug;
+        this.updatedAt = Instant.now();
+    }
+
     public UUID getId() {
         return id;
     }

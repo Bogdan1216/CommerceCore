@@ -24,8 +24,7 @@ public class CreateCategoryService {
         if (command == null) {
             throw new InvalidCategoryInputException("Create category command is required");
         }
-        validateText(command.name(), "Name", 120);
-        validateText(command.slug(), "Slug", 140);
+        CategoryInputValidation.validate(command.name(), command.slug());
 
         if (categoryRepository.findBySlug(command.slug()).isPresent()) {
             throw new DuplicateCategorySlugException(command.slug());
@@ -44,15 +43,6 @@ public class CreateCategoryService {
                 }
             }
             throw exception;
-        }
-    }
-
-    private static void validateText(String value, String field, int maxLength) {
-        if (value == null || value.isBlank()) {
-            throw new InvalidCategoryInputException(field + " must not be blank");
-        }
-        if (value.codePointCount(0, value.length()) > maxLength) {
-            throw new InvalidCategoryInputException(field + " must not exceed " + maxLength + " characters");
         }
     }
 }

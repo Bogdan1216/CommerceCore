@@ -12,6 +12,8 @@ import com.commercecore.catalog.application.DuplicateCategorySlugException;
 import com.commercecore.catalog.application.GetCategoryByIdService;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
 import com.commercecore.catalog.application.ListCategoriesService;
+import com.commercecore.catalog.application.UpdateCategoryCommand;
+import com.commercecore.catalog.application.UpdateCategoryService;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
 import jakarta.persistence.EntityManager;
@@ -44,19 +46,22 @@ class CatalogDatabaseIntegrationTests {
     private final CreateCategoryService createCategoryService;
     private final GetCategoryByIdService getCategoryByIdService;
     private final ListCategoriesService listCategoriesService;
+    private final UpdateCategoryService updateCategoryService;
 
     @Autowired
     CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
                                     CategoryRepository categoryRepository,
                                     CreateCategoryService createCategoryService,
                                     GetCategoryByIdService getCategoryByIdService,
-                                    ListCategoriesService listCategoriesService) {
+                                    ListCategoriesService listCategoriesService,
+                                    UpdateCategoryService updateCategoryService) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManager = entityManager;
         this.categoryRepository = categoryRepository;
         this.createCategoryService = createCategoryService;
         this.getCategoryByIdService = getCategoryByIdService;
         this.listCategoriesService = listCategoriesService;
+        this.updateCategoryService = updateCategoryService;
     }
 
     @Test
@@ -248,6 +253,115 @@ class CatalogDatabaseIntegrationTests {
         assertThatThrownBy(() -> getCategoryByIdService.get(categoryId))
                 .isInstanceOf(CategoryNotFoundException.class)
                 .hasMessageContaining(categoryId.toString());
+    }
+
+    @Test
+    void shouldUpdateAndCommitCategoryWithoutChangingIdentityOrNormalizingInput() {
+        UUID id = UUID.randomUUID();
+        Instant originalTimestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(id, "Books", "update-books", originalTimestamp, originalTimestamp));
+        try {
+            Instant before = Instant.now();
+            Category updated = updateCategoryService.update(
+                    new UpdateCategoryCommand(id, " New Books ", " New-Books "));
+
+            assertThat(updated.getId()).isEqualTo(id);
+            assertThat(updated.getName()).isEqualTo(" New Books ");
+            assertThat(updated.getSlug()).isEqualTo(" New-Books ");
+            assertThat(updated.getCreatedAt()).isEqualTo(originalTimestamp);
+            assertThat(updated.getUpdatedAt()).isBetween(before, Instant.now());
+            assertThat(updated.getUpdatedAt()).isAfter(originalTimestamp);
+
+            Category persisted = categoryRepository.findById(id).orElseThrow();
+            assertThat(persisted.getName()).isEqualTo(updated.getName());
+            assertThat(persisted.getSlug()).isEqualTo(updated.getSlug());
+            assertThat(persisted.getCreatedAt()).isEqualTo(originalTimestamp);
+            // PostgreSQL stores timestamps at microsecond precision.
+            assertThat(persisted.getUpdatedAt()).isBetween(
+                    updated.getUpdatedAt().minusNanos(1_000), updated.getUpdatedAt().plusNanos(1_000));
+        } finally {
+            categoryRepository.deleteById(id);
+        }
+    }
+
+    @Test
+    void shouldRejectUpdateForUnknownCategory() {
+        UUID id = UUID.randomUUID();
+
+        assertThatThrownBy(() -> updateCategoryService.update(new UpdateCategoryCommand(id, "Books", "books")))
+                .isInstanceOf(CategoryNotFoundException.class)
+                .hasMessageContaining(id.toString());
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidUpdateCommands")
+    void shouldRejectInvalidUpdateWithoutChangingPersistedCategory(UpdateCategoryCommand command) {
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        UUID id = UUID.fromString("00000000-0000-0000-0000-000000000010");
+        categoryRepository.saveAndFlush(new Category(id, "Books", "invalid-update-books", timestamp, timestamp));
+        try {
+            assertThatThrownBy(() -> updateCategoryService.update(command))
+                    .isInstanceOf(InvalidCategoryInputException.class);
+
+            Category persisted = categoryRepository.findById(id).orElseThrow();
+            assertThat(persisted.getName()).isEqualTo("Books");
+            assertThat(persisted.getSlug()).isEqualTo("invalid-update-books");
+            assertThat(persisted.getUpdatedAt()).isEqualTo(timestamp);
+        } finally {
+            categoryRepository.deleteById(id);
+        }
+    }
+
+    static Stream<UpdateCategoryCommand> invalidUpdateCommands() {
+        UUID id = UUID.fromString("00000000-0000-0000-0000-000000000010");
+        return Stream.of(
+                null,
+                new UpdateCategoryCommand(null, "Books", "books"),
+                new UpdateCategoryCommand(id, null, "books"),
+                new UpdateCategoryCommand(id, "Books", null),
+                new UpdateCategoryCommand(id, " \t\n", "books"),
+                new UpdateCategoryCommand(id, "Books", " \t\n"),
+                new UpdateCategoryCommand(id, "n".repeat(121), "books"),
+                new UpdateCategoryCommand(id, "Books", "s".repeat(141)));
+    }
+
+    @Test
+    void shouldRejectUpdateToAnotherCategorySlugWithoutChangingOriginal() {
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        UUID id = UUID.randomUUID();
+        UUID otherId = UUID.randomUUID();
+        categoryRepository.saveAllAndFlush(List.of(
+                new Category(id, "Books", "update-original", timestamp, timestamp),
+                new Category(otherId, "Music", "update-taken", timestamp, timestamp)));
+        try {
+            assertThatThrownBy(() -> updateCategoryService.update(
+                    new UpdateCategoryCommand(id, "Changed", "update-taken")))
+                    .isInstanceOf(DuplicateCategorySlugException.class);
+
+            Category persisted = categoryRepository.findById(id).orElseThrow();
+            assertThat(persisted.getName()).isEqualTo("Books");
+            assertThat(persisted.getSlug()).isEqualTo("update-original");
+            assertThat(persisted.getUpdatedAt()).isEqualTo(timestamp);
+            assertThat(categoryRepository.findBySlug("update-taken").orElseThrow().getId()).isEqualTo(otherId);
+        } finally {
+            categoryRepository.deleteAllById(List.of(id, otherId));
+        }
+    }
+
+    @Test
+    void shouldAllowUpdateKeepingCurrentSlug() {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(id, "Books", "update-same-slug", timestamp, timestamp));
+        try {
+            Category updated = updateCategoryService.update(
+                    new UpdateCategoryCommand(id, "Renamed Books", "update-same-slug"));
+
+            assertThat(updated.getSlug()).isEqualTo("update-same-slug");
+            assertThat(categoryRepository.findById(id).orElseThrow().getName()).isEqualTo("Renamed Books");
+        } finally {
+            categoryRepository.deleteById(id);
+        }
     }
 
     @Test
