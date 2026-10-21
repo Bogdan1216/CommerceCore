@@ -1,6 +1,7 @@
 package com.commercecore.catalog;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -10,6 +11,7 @@ import com.commercecore.catalog.application.CreateCategoryService;
 import com.commercecore.catalog.application.DuplicateCategorySlugException;
 import com.commercecore.catalog.application.GetCategoryByIdService;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
+import com.commercecore.catalog.application.ListCategoriesService;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
 import jakarta.persistence.EntityManager;
@@ -41,17 +43,20 @@ class CatalogDatabaseIntegrationTests {
     private final CategoryRepository categoryRepository;
     private final CreateCategoryService createCategoryService;
     private final GetCategoryByIdService getCategoryByIdService;
+    private final ListCategoriesService listCategoriesService;
 
     @Autowired
     CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
                                     CategoryRepository categoryRepository,
                                     CreateCategoryService createCategoryService,
-                                    GetCategoryByIdService getCategoryByIdService) {
+                                    GetCategoryByIdService getCategoryByIdService,
+                                    ListCategoriesService listCategoriesService) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManager = entityManager;
         this.categoryRepository = categoryRepository;
         this.createCategoryService = createCategoryService;
         this.getCategoryByIdService = getCategoryByIdService;
+        this.listCategoriesService = listCategoriesService;
     }
 
     @Test
@@ -243,5 +248,31 @@ class CatalogDatabaseIntegrationTests {
         assertThatThrownBy(() -> getCategoryByIdService.get(categoryId))
                 .isInstanceOf(CategoryNotFoundException.class)
                 .hasMessageContaining(categoryId.toString());
+    }
+
+    @Test
+    @Transactional
+    void shouldReturnEmptyListWhenNoCategoriesExist() {
+        assertThat(listCategoriesService.list()).isEmpty();
+    }
+
+    @Test
+    @Transactional
+    void shouldListAllCategoriesByNameThenIdAscending() {
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        UUID cameraId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID firstBookId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        UUID secondBookId = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        categoryRepository.saveAllAndFlush(List.of(
+                new Category(cameraId, "Cameras", "list-cameras", timestamp, timestamp),
+                new Category(secondBookId, "Books", "list-books-second", timestamp, timestamp),
+                new Category(firstBookId, "Books", "list-books-first", timestamp, timestamp)));
+        entityManager.clear();
+
+        List<Category> categories = listCategoriesService.list();
+
+        assertThat(categories).extracting(Category::getId)
+                .containsExactly(firstBookId, secondBookId, cameraId);
+        assertThat(categories).extracting(Category::getName).containsExactly("Books", "Books", "Cameras");
     }
 }
