@@ -168,6 +168,106 @@ class CategoryHttpIntegrationTests {
                 .containsExactly(timestamp.toString(), timestamp.toString(), timestamp.toString());
     }
 
+    @Test
+    void shouldUpdateCategoryAndReturnPersistedState() throws IOException, InterruptedException {
+        UUID id = UUID.randomUUID();
+        Instant originalTimestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(id, "Laptops", "laptops", originalTimestamp, originalTimestamp));
+        Instant before = Instant.now();
+
+        HttpResponse<String> response = put(id.toString(), """
+                {"name":" Gaming Laptops ","slug":" Gaming-Laptops "}
+                """);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
+        assertThat(JsonPath.<String>read(response.body(), "$.id")).isEqualTo(id.toString());
+        assertThat(JsonPath.<String>read(response.body(), "$.name")).isEqualTo(" Gaming Laptops ");
+        assertThat(JsonPath.<String>read(response.body(), "$.slug")).isEqualTo(" Gaming-Laptops ");
+        assertThat(Instant.parse(JsonPath.read(response.body(), "$.createdAt"))).isEqualTo(originalTimestamp);
+        Instant updatedAt = Instant.parse(JsonPath.read(response.body(), "$.updatedAt"));
+        assertThat(updatedAt).isBetween(before, Instant.now()).isAfter(originalTimestamp);
+
+        Category persisted = categoryRepository.findById(id).orElseThrow();
+        assertThat(persisted.getName()).isEqualTo(" Gaming Laptops ");
+        assertThat(persisted.getSlug()).isEqualTo(" Gaming-Laptops ");
+        assertThat(persisted.getCreatedAt()).isEqualTo(originalTimestamp);
+        assertThat(persisted.getUpdatedAt()).isBetween(updatedAt.minusNanos(1_000), updatedAt.plusNanos(1_000));
+    }
+
+    @Test
+    void shouldReturnNotFoundProblemWhenUpdatingUnknownCategory() throws IOException, InterruptedException {
+        HttpResponse<String> response = put(UUID.randomUUID().toString(), """
+                {"name":"Books","slug":"books"}
+                """);
+
+        assertProblem(response, 404, "Category not found");
+        assertThat(JsonPath.<String>read(response.body(), "$.detail"))
+                .isEqualTo("No category exists with the requested ID.");
+    }
+
+    @Test
+    void shouldReturnBadRequestProblemWhenUpdatingMalformedCategoryId() throws IOException, InterruptedException {
+        assertProblem(put("not-a-uuid", "{\"name\":\"Books\",\"slug\":\"books\"}"), 400, "Bad Request");
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidRequests")
+    void shouldReturnBadRequestProblemForInvalidUpdateFields(String body) throws IOException, InterruptedException {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(id, "Laptops", "laptops", timestamp, timestamp));
+
+        assertProblem(put(id.toString(), body), 400, "Invalid category input");
+
+        Category persisted = categoryRepository.findById(id).orElseThrow();
+        assertThat(persisted.getName()).isEqualTo("Laptops");
+        assertThat(persisted.getSlug()).isEqualTo("laptops");
+    }
+
+    @Test
+    void shouldReturnConflictForUpdateWithoutChangingOriginalCategory() throws IOException, InterruptedException {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAllAndFlush(List.of(
+                new Category(id, "Books", "books", timestamp, timestamp),
+                new Category(UUID.randomUUID(), "Music", "music", timestamp, timestamp)));
+
+        HttpResponse<String> response = put(id.toString(), "{\"name\":\"Changed\",\"slug\":\"music\"}");
+
+        assertProblem(response, 409, "Duplicate category slug");
+        Category persisted = categoryRepository.findById(id).orElseThrow();
+        assertThat(persisted.getName()).isEqualTo("Books");
+        assertThat(persisted.getSlug()).isEqualTo("books");
+        assertThat(persisted.getUpdatedAt()).isEqualTo(timestamp);
+    }
+
+    @Test
+    void shouldUpdateCategoryKeepingItsCurrentSlug() throws IOException, InterruptedException {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(id, "Books", "books", timestamp, timestamp));
+
+        HttpResponse<String> response = put(id.toString(), "{\"name\":\"New Books\",\"slug\":\"books\"}");
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<String>read(response.body(), "$.name")).isEqualTo("New Books");
+        assertThat(JsonPath.<String>read(response.body(), "$.slug")).isEqualTo("books");
+        assertThat(categoryRepository.findById(id).orElseThrow().getName()).isEqualTo("New Books");
+    }
+
+    private HttpResponse<String> put(String id, String body) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/categories/" + id))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create("http://localhost:" + port + path))

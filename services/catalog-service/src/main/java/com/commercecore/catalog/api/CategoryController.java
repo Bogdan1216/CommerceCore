@@ -7,6 +7,8 @@ import com.commercecore.catalog.application.CreateCategoryCommand;
 import com.commercecore.catalog.application.CreateCategoryService;
 import com.commercecore.catalog.application.GetCategoryByIdService;
 import com.commercecore.catalog.application.ListCategoriesService;
+import com.commercecore.catalog.application.UpdateCategoryCommand;
+import com.commercecore.catalog.application.UpdateCategoryService;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -14,6 +16,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,13 +28,16 @@ public class CategoryController {
     private final CreateCategoryService createCategoryService;
     private final GetCategoryByIdService getCategoryByIdService;
     private final ListCategoriesService listCategoriesService;
+    private final UpdateCategoryService updateCategoryService;
 
     public CategoryController(CreateCategoryService createCategoryService,
                               GetCategoryByIdService getCategoryByIdService,
-                              ListCategoriesService listCategoriesService) {
+                              ListCategoriesService listCategoriesService,
+                              UpdateCategoryService updateCategoryService) {
         this.createCategoryService = createCategoryService;
         this.getCategoryByIdService = getCategoryByIdService;
         this.listCategoriesService = listCategoriesService;
+        this.updateCategoryService = updateCategoryService;
     }
 
     @PostMapping
@@ -40,6 +46,14 @@ public class CategoryController {
         CategoryResponse response = new CategoryResponse(category.getId(), category.getName(), category.getSlug(),
                 category.getCreatedAt(), category.getUpdatedAt());
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PutMapping("/{id}")
+    public CategoryResponse update(@PathVariable("id") UUID id,
+                                   @Valid @RequestBody UpdateCategoryRequest request) {
+        Category category = updateCategoryService.update(new UpdateCategoryCommand(id, request.name(), request.slug()));
+        return new CategoryResponse(category.getId(), category.getName(), category.getSlug(),
+                category.getCreatedAt(), category.getUpdatedAt());
     }
 
     @GetMapping("/{id}")
