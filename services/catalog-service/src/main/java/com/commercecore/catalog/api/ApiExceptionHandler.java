@@ -1,5 +1,6 @@
 package com.commercecore.catalog.api;
 
+import com.commercecore.catalog.application.CategoryNotFoundException;
 import com.commercecore.catalog.application.DuplicateCategorySlugException;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
 import org.springframework.http.HttpHeaders;
@@ -37,6 +38,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "A category with this slug already exists.");
         problem.setTitle("Duplicate category slug");
+        return problem;
+    }
+
+    @ExceptionHandler(CategoryNotFoundException.class)
+    public ProblemDetail handleCategoryNotFound(CategoryNotFoundException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
+                "No category exists with the requested ID.");
+        problem.setTitle("Category not found");
         return problem;
     }
 }

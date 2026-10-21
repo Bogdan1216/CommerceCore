@@ -96,6 +96,47 @@ class CategoryHttpIntegrationTests {
         assertThat(categoryRepository.count()).isEqualTo(countBefore);
     }
 
+    @Test
+    void shouldGetExistingCategoryById() throws IOException, InterruptedException {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        categoryRepository.saveAndFlush(new Category(id, "Cameras", "Cameras-Unchanged", timestamp, timestamp));
+
+        HttpResponse<String> response = get(id.toString());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<String>read(response.body(), "$.id")).isEqualTo(id.toString());
+        assertThat(JsonPath.<String>read(response.body(), "$.name")).isEqualTo("Cameras");
+        assertThat(JsonPath.<String>read(response.body(), "$.slug")).isEqualTo("Cameras-Unchanged");
+        assertThat(Instant.parse(JsonPath.read(response.body(), "$.createdAt"))).isEqualTo(timestamp);
+        assertThat(Instant.parse(JsonPath.read(response.body(), "$.updatedAt"))).isEqualTo(timestamp);
+    }
+
+    @Test
+    void shouldReturnNotFoundProblemForUnknownCategoryId() throws IOException, InterruptedException {
+        HttpResponse<String> response = get(UUID.randomUUID().toString());
+
+        assertProblem(response, 404, "Category not found");
+        assertThat(JsonPath.<String>read(response.body(), "$.detail"))
+                .isEqualTo("No category exists with the requested ID.");
+    }
+
+    @Test
+    void shouldReturnBadRequestProblemForMalformedCategoryId() throws IOException, InterruptedException {
+        assertProblem(get("not-a-uuid"), 400, "Bad Request");
+    }
+
+    private HttpResponse<String> get(String id) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/categories/" + id))
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
     private void assertProblem(HttpResponse<String> response, int status, String title) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow())
