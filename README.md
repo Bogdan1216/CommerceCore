@@ -23,8 +23,13 @@ Running Catalog requires an existing PostgreSQL database. Set `CATALOG_DB_URL`
 Credentials have no defaults. Hibernate automatic DDL is disabled (`none`), and
 Open EntityManager in View is disabled. The HTTP smoke tests exclude datasource
 auto-configuration; they do not test PostgreSQL connectivity, JPA persistence, or
-migrations. Migration execution against real PostgreSQL will be verified in the
-next Testcontainers step.
+migrations. `CatalogDatabaseIntegrationTests` separately tests persistence
+infrastructure against real PostgreSQL (`postgres:17-alpine`) using Testcontainers
+and Spring Boot service connections. It executes Flyway V1 and verifies the
+`catalog` schema and successful version 1 in `public.flyway_schema_history`.
+Docker is required for the database integration test suite; missing Docker fails
+the build rather than skipping the test. Execution has not yet been verified in
+the current development environment, where Docker is unavailable.
 
 Migrations live in `services/catalog-service/src/main/resources/db/migration/`
 and run in version order using the application datasource. Flyway records history
@@ -73,7 +78,7 @@ contracts. Cross-service database access and shared domain entities are forbidde
 | `api-gateway` | External entry point and routing |
 
 Further technology roadmap: Redis, Kafka, Docker, Docker Compose,
-Testcontainers, Stripe test mode, React, TypeScript, Prometheus, Grafana,
+Stripe test mode, React, TypeScript, Prometheus, Grafana,
 distributed tracing, and GitHub Actions. None is integrated yet.
 
 ## Repository layout

@@ -7,9 +7,11 @@ foundation and Catalog service bootstrap with Actuator health checking and
 PostgreSQL/JPA persistence configuration and Flyway migration infrastructure.
 V1 defines an empty `catalog` schema; no domain tables, entities,
 business functionality, checkout flow, frontend application, or provisioned
-infrastructure exists. Migration execution against real PostgreSQL will be tested
-in the next Testcontainers step. The sections below define the planned architecture
-and constraints for future implementation.
+infrastructure exists. A Testcontainers integration test now covers PostgreSQL
+connectivity, Flyway V1, the catalog schema, and migration history. Execution remains
+unverified in the current development environment because Docker is unavailable.
+The sections below define the planned architecture and constraints for future
+implementation.
 
 The architecture supports the project's portfolio and learning objective of
 demonstrating distributed-systems engineering. Accepted decisions are recorded in
