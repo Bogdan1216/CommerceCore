@@ -1,10 +1,12 @@
 package com.commercecore.catalog.api;
 
+import java.util.List;
 import java.util.UUID;
 
 import com.commercecore.catalog.application.CreateCategoryCommand;
 import com.commercecore.catalog.application.CreateCategoryService;
 import com.commercecore.catalog.application.GetCategoryByIdService;
+import com.commercecore.catalog.application.ListCategoriesService;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -22,11 +24,14 @@ public class CategoryController {
 
     private final CreateCategoryService createCategoryService;
     private final GetCategoryByIdService getCategoryByIdService;
+    private final ListCategoriesService listCategoriesService;
 
     public CategoryController(CreateCategoryService createCategoryService,
-                              GetCategoryByIdService getCategoryByIdService) {
+                              GetCategoryByIdService getCategoryByIdService,
+                              ListCategoriesService listCategoriesService) {
         this.createCategoryService = createCategoryService;
         this.getCategoryByIdService = getCategoryByIdService;
+        this.listCategoriesService = listCategoriesService;
     }
 
     @PostMapping
@@ -42,5 +47,13 @@ public class CategoryController {
         Category category = getCategoryByIdService.get(id);
         return new CategoryResponse(category.getId(), category.getName(), category.getSlug(),
                 category.getCreatedAt(), category.getUpdatedAt());
+    }
+
+    @GetMapping
+    public List<CategoryResponse> list() {
+        return listCategoriesService.list().stream()
+                .map(category -> new CategoryResponse(category.getId(), category.getName(), category.getSlug(),
+                        category.getCreatedAt(), category.getUpdatedAt()))
+                .toList();
     }
 }
