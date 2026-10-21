@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 import com.commercecore.catalog.infrastructure.persistence.Category;
+import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,11 +28,14 @@ class CatalogDatabaseIntegrationTests {
 
     private final JdbcTemplate jdbcTemplate;
     private final EntityManager entityManager;
+    private final CategoryRepository categoryRepository;
 
     @Autowired
-    CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager) {
+    CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
+                                    CategoryRepository categoryRepository) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManager = entityManager;
+        this.categoryRepository = categoryRepository;
     }
 
     @Test
@@ -93,5 +97,33 @@ class CatalogDatabaseIntegrationTests {
         assertThat(reloaded.getSlug()).isEqualTo("Books-Unchanged");
         assertThat(reloaded.getCreatedAt()).isEqualTo(createdAt);
         assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
+    }
+
+    @Test
+    @Transactional
+    void shouldSaveCategoryAndFindByIdAndSlug() {
+        UUID id = UUID.randomUUID();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        Category category = new Category(id, "Music", "Music-Unchanged", timestamp, timestamp);
+
+        categoryRepository.saveAndFlush(category);
+        entityManager.clear();
+
+        Category byId = categoryRepository.findById(id).orElseThrow();
+        assertThat(byId.getName()).isEqualTo("Music");
+        assertThat(byId.getSlug()).isEqualTo("Music-Unchanged");
+
+        entityManager.clear();
+
+        Category bySlug = categoryRepository.findBySlug("Music-Unchanged").orElseThrow();
+        assertThat(bySlug.getId()).isEqualTo(id);
+        assertThat(bySlug.getName()).isEqualTo("Music");
+        assertThat(bySlug.getSlug()).isEqualTo("Music-Unchanged");
+    }
+
+    @Test
+    @Transactional
+    void shouldReturnEmptyForMissingSlug() {
+        assertThat(categoryRepository.findBySlug("missing-category")).isEmpty();
     }
 }
