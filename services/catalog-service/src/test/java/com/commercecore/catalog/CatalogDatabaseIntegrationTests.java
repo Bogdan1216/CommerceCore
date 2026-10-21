@@ -18,11 +18,14 @@ import com.commercecore.catalog.application.UpdateCategoryCommand;
 import com.commercecore.catalog.application.UpdateCategoryService;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
+import com.commercecore.catalog.infrastructure.persistence.Product;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -176,6 +179,43 @@ class CatalogDatabaseIntegrationTests {
                 INSERT INTO catalog.products (id, category_id, sku, name, slug, price, currency)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """, UUID.randomUUID(), categoryId, sku, "Test product", slug, price, currency);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "A detailed product description")
+    @Transactional
+    void shouldPersistAndReloadProductUsingFlywaySchema(String description) {
+        UUID categoryId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-01-01T10:00:00.123456Z");
+        Instant updatedAt = Instant.parse("2026-01-02T11:00:00.654321Z");
+        Category category = new Category(categoryId, "Books", "mapped-books", createdAt, updatedAt);
+        entityManager.persist(category);
+        Product product = new Product(productId, category, "BOOK-001", "Java Book", "java-book", description,
+                new BigDecimal("29.90"), "USD", createdAt, updatedAt);
+
+        entityManager.persist(product);
+        entityManager.flush();
+        entityManager.clear();
+
+        Product reloaded = entityManager.find(Product.class, productId);
+        assertThat(reloaded).isNotNull();
+        assertThat(reloaded.getId()).isEqualTo(productId);
+        assertThat(entityManager.getEntityManagerFactory().getPersistenceUnitUtil()
+                .isLoaded(reloaded, "category")).isFalse();
+        assertThat(reloaded.getCategory().getId()).isEqualTo(categoryId);
+        assertThat(reloaded.getCategory().getName()).isEqualTo("Books");
+        assertThat(jdbcTemplate.queryForObject("SELECT category_id FROM catalog.products WHERE id = ?",
+                UUID.class, productId)).isEqualTo(categoryId);
+        assertThat(reloaded.getSku()).isEqualTo("BOOK-001");
+        assertThat(reloaded.getName()).isEqualTo("Java Book");
+        assertThat(reloaded.getSlug()).isEqualTo("java-book");
+        assertThat(reloaded.getDescription()).isEqualTo(description);
+        assertThat(reloaded.getPrice()).isEqualTo(new BigDecimal("29.9000"));
+        assertThat(reloaded.getCurrency()).isEqualTo("USD");
+        assertThat(reloaded.getCreatedAt()).isEqualTo(createdAt);
+        assertThat(reloaded.getUpdatedAt()).isEqualTo(updatedAt);
     }
 
     @Test
