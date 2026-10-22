@@ -24,6 +24,8 @@ import com.commercecore.catalog.application.ListProductsService;
 import com.commercecore.catalog.application.ProductNotFoundException;
 import com.commercecore.catalog.application.UpdateCategoryCommand;
 import com.commercecore.catalog.application.UpdateCategoryService;
+import com.commercecore.catalog.application.UpdateProductCommand;
+import com.commercecore.catalog.application.UpdateProductService;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
 import com.commercecore.catalog.infrastructure.persistence.Product;
@@ -67,6 +69,7 @@ class CatalogDatabaseIntegrationTests {
     private final ListCategoriesService listCategoriesService;
     private final ListProductsService listProductsService;
     private final UpdateCategoryService updateCategoryService;
+    private final UpdateProductService updateProductService;
     private final DeleteCategoryService deleteCategoryService;
 
     @Autowired
@@ -75,7 +78,7 @@ class CatalogDatabaseIntegrationTests {
                                     CreateCategoryService createCategoryService, CreateProductService createProductService,
                                     GetCategoryByIdService getCategoryByIdService, GetProductByIdService getProductByIdService,
                                     ListCategoriesService listCategoriesService, ListProductsService listProductsService,
-                                    UpdateCategoryService updateCategoryService,
+                                    UpdateCategoryService updateCategoryService, UpdateProductService updateProductService,
                                     DeleteCategoryService deleteCategoryService) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManager = entityManager;
@@ -88,6 +91,7 @@ class CatalogDatabaseIntegrationTests {
         this.listCategoriesService = listCategoriesService;
         this.listProductsService = listProductsService;
         this.updateCategoryService = updateCategoryService;
+        this.updateProductService = updateProductService;
         this.deleteCategoryService = deleteCategoryService;
     }
 
@@ -398,6 +402,155 @@ class CatalogDatabaseIntegrationTests {
         assertThatThrownBy(() -> getProductByIdService.get(id))
                 .isInstanceOf(ProductNotFoundException.class)
                 .hasMessageContaining(id.toString());
+    }
+
+    @Test
+    void shouldUpdateAndCommitProductIncludingCategoryWithoutChangingIdentity() {
+        Category originalCategory = persistProductCategory("update-original-category");
+        Category nextCategory = persistProductCategory("update-next-category");
+        Product original = persistProductForUpdate(originalCategory, "UPDATE-SKU", "update-slug");
+        try {
+            Instant before = Instant.now();
+            Product updated = updateProductService.update(new UpdateProductCommand(original.getId(), nextCategory.getId(),
+                    " New-SKU ", " New Book ", " New-Slug ", " New description ", new BigDecimal("19.5000"), "EUR"));
+
+            assertThat(updated.getId()).isEqualTo(original.getId());
+            assertThat(updated.getCategory().getId()).isEqualTo(nextCategory.getId());
+            assertThat(updated.getSku()).isEqualTo(" New-SKU ");
+            assertThat(updated.getName()).isEqualTo(" New Book ");
+            assertThat(updated.getSlug()).isEqualTo(" New-Slug ");
+            assertThat(updated.getDescription()).isEqualTo(" New description ");
+            assertThat(updated.getPrice()).isEqualTo(new BigDecimal("19.5000"));
+            assertThat(updated.getCurrency()).isEqualTo("EUR");
+            assertThat(updated.getCreatedAt()).isEqualTo(original.getCreatedAt());
+            assertThat(updated.getUpdatedAt()).isBetween(before, Instant.now()).isAfter(original.getUpdatedAt());
+
+            Product persisted = productRepository.findById(original.getId()).orElseThrow();
+            assertThat(persisted.getCategory().getId()).isEqualTo(nextCategory.getId());
+            assertThat(persisted.getSku()).isEqualTo(updated.getSku());
+            assertThat(persisted.getName()).isEqualTo(updated.getName());
+            assertThat(persisted.getSlug()).isEqualTo(updated.getSlug());
+            assertThat(persisted.getDescription()).isEqualTo(updated.getDescription());
+            assertThat(persisted.getPrice()).isEqualTo(updated.getPrice());
+            assertThat(persisted.getCurrency()).isEqualTo(updated.getCurrency());
+            assertThat(persisted.getCreatedAt()).isEqualTo(original.getCreatedAt());
+            assertThat(persisted.getUpdatedAt()).isBetween(
+                    updated.getUpdatedAt().minusNanos(1_000), updated.getUpdatedAt().plusNanos(1_000));
+        } finally {
+            productRepository.deleteById(original.getId());
+            categoryRepository.deleteAllById(List.of(originalCategory.getId(), nextCategory.getId()));
+        }
+    }
+
+    @Test
+    void shouldRejectUpdateOfUnknownProduct() {
+        UUID id = UUID.randomUUID();
+        assertThatThrownBy(() -> updateProductService.update(new UpdateProductCommand(id, UUID.randomUUID(),
+                "SKU", "Book", "book", null, BigDecimal.TEN, "USD")))
+                .isInstanceOf(ProductNotFoundException.class).hasMessageContaining(id.toString());
+    }
+
+    @Test
+    void shouldRejectUnknownUpdateCategoryWithoutChangingProduct() {
+        Category category = persistProductCategory("update-missing-category");
+        Product original = persistProductForUpdate(category, "UPDATE-SKU", "update-slug");
+        try {
+            var stateBefore = jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", original.getId());
+            UUID unknownCategory = UUID.randomUUID();
+
+            assertThatThrownBy(() -> updateProductService.update(new UpdateProductCommand(original.getId(), unknownCategory,
+                    "NEW-SKU", "New Book", "new-slug", null, BigDecimal.ZERO, "RON")))
+                    .isInstanceOf(CategoryNotFoundException.class).hasMessageContaining(unknownCategory.toString());
+
+            assertThat(jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", original.getId()))
+                    .isEqualTo(stateBefore);
+        } finally {
+            productRepository.deleteById(original.getId());
+            categoryRepository.deleteById(category.getId());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sku", "slug"})
+    void shouldAllowKeepingOwnProductIdentifierAndClearingDescription(String identifier) {
+        Category category = persistProductCategory("update-own-identifier");
+        Product original = persistProductForUpdate(category, "UPDATE-SKU", "update-slug");
+        try {
+            Product updated = updateProductService.update(new UpdateProductCommand(original.getId(), category.getId(),
+                    identifier.equals("sku") ? original.getSku() : "NEW-SKU", "New Book",
+                    identifier.equals("slug") ? original.getSlug() : "new-slug", null, BigDecimal.ZERO, "RON"));
+
+            Product persisted = productRepository.findById(updated.getId()).orElseThrow();
+            assertThat(persisted.getSku()).isEqualTo(updated.getSku());
+            assertThat(persisted.getSlug()).isEqualTo(updated.getSlug());
+            assertThat(persisted.getDescription()).isNull();
+            assertThat(persisted.getPrice()).isEqualByComparingTo(BigDecimal.ZERO);
+        } finally {
+            productRepository.deleteById(original.getId());
+            categoryRepository.deleteById(category.getId());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sku", "slug"})
+    void shouldRejectUpdateToAnotherProductsIdentifierWithoutChangingOriginal(String identifier) {
+        Category category = persistProductCategory("update-duplicate-identifier");
+        Product original = persistProductForUpdate(category, "ORIGINAL-SKU", "original-slug");
+        Product other = persistProductForUpdate(category, "TAKEN-SKU", "taken-slug");
+        try {
+            var stateBefore = jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", original.getId());
+
+            assertThatThrownBy(() -> updateProductService.update(new UpdateProductCommand(original.getId(), category.getId(),
+                    identifier.equals("sku") ? other.getSku() : "NEW-SKU", "Changed Book",
+                    identifier.equals("slug") ? other.getSlug() : "new-slug", null, BigDecimal.ZERO, "RON")))
+                    .isInstanceOf(identifier.equals("sku")
+                            ? DuplicateProductSkuException.class : DuplicateProductSlugException.class);
+
+            assertThat(jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", original.getId()))
+                    .isEqualTo(stateBefore);
+        } finally {
+            productRepository.deleteAllById(List.of(original.getId(), other.getId()));
+            categoryRepository.deleteById(category.getId());
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidUpdateProductCommands")
+    void shouldRejectInvalidProductUpdateWithoutChangingPersistedState(UpdateProductCommand command) {
+        Category category = persistProductCategory("invalid-update-product-category");
+        try {
+            UUID id = UUID.fromString("00000000-0000-0000-0000-000000000020");
+            Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+            productRepository.saveAndFlush(new Product(id, category, "ORIGINAL", "Book", "original", "Description",
+                    BigDecimal.TEN, "USD", timestamp, timestamp));
+            try {
+                var stateBefore = jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", id);
+
+                assertThatThrownBy(() -> updateProductService.update(command)).isInstanceOf(InvalidProductInputException.class);
+
+                assertThat(jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", id)).isEqualTo(stateBefore);
+            } finally {
+                productRepository.deleteById(id);
+            }
+        } finally {
+            categoryRepository.deleteById(category.getId());
+        }
+    }
+
+    static Stream<UpdateProductCommand> invalidUpdateProductCommands() {
+        UUID id = UUID.fromString("00000000-0000-0000-0000-000000000020");
+        return Stream.concat(
+                Stream.of(new UpdateProductCommand(null, UUID.randomUUID(), "SKU", "Book", "book", null,
+                        BigDecimal.TEN, "USD")),
+                invalidProductCommands().map(command -> command == null ? null : new UpdateProductCommand(id,
+                        command.categoryId(), command.sku(), command.name(), command.slug(), command.description(),
+                        command.price(), command.currency())));
+    }
+
+    private Product persistProductForUpdate(Category category, String sku, String slug) {
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        return productRepository.saveAndFlush(new Product(UUID.randomUUID(), category, sku, "Book", slug,
+                "Description", new BigDecimal("29.9000"), "USD", timestamp, timestamp));
     }
 
     @Test

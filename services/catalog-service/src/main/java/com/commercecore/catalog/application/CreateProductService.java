@@ -1,6 +1,5 @@
 package com.commercecore.catalog.application;
 
-import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -26,7 +25,11 @@ public class CreateProductService {
 
     @Transactional
     public Product create(CreateProductCommand command) {
-        validate(command);
+        if (command == null || command.categoryId() == null) {
+            throw new InvalidProductInputException("Create product command and category ID are required");
+        }
+        ProductInputValidation.validate(command.categoryId(), command.sku(), command.name(), command.slug(),
+                command.price(), command.currency());
         Category category = categoryRepository.findById(command.categoryId())
                 .orElseThrow(() -> new CategoryNotFoundException(command.categoryId()));
         if (productRepository.existsBySku(command.sku())) {
@@ -54,30 +57,6 @@ public class CreateProductService {
                 }
             }
             throw exception;
-        }
-    }
-
-    private static void validate(CreateProductCommand command) {
-        if (command == null || command.categoryId() == null) {
-            throw new InvalidProductInputException("Create product command and category ID are required");
-        }
-        validateText(command.sku(), "SKU", 64);
-        validateText(command.name(), "Name", 180);
-        validateText(command.slug(), "Slug", 200);
-        if (command.price() == null || command.price().compareTo(BigDecimal.ZERO) < 0) {
-            throw new InvalidProductInputException("Price must be present and nonnegative");
-        }
-        if (command.currency() == null || !command.currency().matches("[A-Z]{3}")) {
-            throw new InvalidProductInputException("Currency must contain exactly three uppercase ASCII letters");
-        }
-    }
-
-    private static void validateText(String value, String field, int maxLength) {
-        if (value == null || value.isBlank()) {
-            throw new InvalidProductInputException(field + " must not be blank");
-        }
-        if (value.codePointCount(0, value.length()) > maxLength) {
-            throw new InvalidProductInputException(field + " must not exceed " + maxLength + " characters");
         }
     }
 }

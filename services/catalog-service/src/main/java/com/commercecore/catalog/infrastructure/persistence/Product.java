@@ -67,6 +67,24 @@ public class Product {
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt must not be null");
     }
 
+    public void update(Category category, String sku, String name, String slug, String description,
+                       BigDecimal price, String currency) {
+        Objects.requireNonNull(category, "category must not be null");
+        Objects.requireNonNull(sku, "sku must not be null");
+        Objects.requireNonNull(name, "name must not be null");
+        Objects.requireNonNull(slug, "slug must not be null");
+        Objects.requireNonNull(price, "price must not be null");
+        Objects.requireNonNull(currency, "currency must not be null");
+        this.category = category;
+        this.sku = sku;
+        this.name = name;
+        this.slug = slug;
+        this.description = description;
+        this.price = price;
+        this.currency = currency;
+        this.updatedAt = Instant.now();
+    }
+
     public UUID getId() {
         return id;
     }
