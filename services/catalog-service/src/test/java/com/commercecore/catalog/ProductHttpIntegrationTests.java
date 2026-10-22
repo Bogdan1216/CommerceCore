@@ -8,6 +8,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 
@@ -201,9 +202,81 @@ class ProductHttpIntegrationTests {
         assertProblem(get("not-a-uuid"), 400, "Bad Request");
     }
 
+    @Test
+    void shouldReturnEmptyArrayForEmptyCatalog() throws IOException, InterruptedException {
+        assertEmptyProductArray(getPath("/api/products"));
+    }
+
+    @Test
+    void shouldReturnEmptyArrayForCategoryWithoutProducts() throws IOException, InterruptedException {
+        assertEmptyProductArray(getPath("/api/products?categoryId=" + createCategory()));
+    }
+
+    @Test
+    void shouldReturnEmptyArrayForUnknownCategory() throws IOException, InterruptedException {
+        assertEmptyProductArray(getPath("/api/products?categoryId=" + UUID.randomUUID()));
+    }
+
+    @Test
+    void shouldReturnBadRequestProblemForMalformedCategoryFilter() throws IOException, InterruptedException {
+        assertProblem(getPath("/api/products?categoryId=not-a-uuid"), 400, "Bad Request");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"all", "category"})
+    void shouldListProductsInServiceOrderWithResponseFields(String scope) throws IOException, InterruptedException {
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        Category books = categoryRepository.findById(createCategory()).orElseThrow();
+        Category music = categoryRepository.saveAndFlush(
+                new Category(UUID.randomUUID(), "Music", "music", timestamp, timestamp));
+        Product guide = new Product(UUID.fromString("00000000-0000-0000-0000-000000000001"), books,
+                "GUIDE-1", "Guide", "guide", "Guide description", new BigDecimal("29.9000"), "USD", timestamp, timestamp);
+        Product firstBook = new Product(UUID.fromString("00000000-0000-0000-0000-000000000002"), books,
+                "BOOK-1", "Book", "book-one", "First book", new BigDecimal("19.5000"), "EUR", timestamp, timestamp);
+        Product secondBook = new Product(UUID.fromString("00000000-0000-0000-0000-000000000003"), books,
+                "BOOK-2", "Book", "book-two", null, BigDecimal.ZERO, "RON", timestamp, timestamp);
+        Product album = new Product(UUID.fromString("00000000-0000-0000-0000-000000000004"), music,
+                "ALBUM-1", "Album", "album", "Album description", BigDecimal.TEN, "USD", timestamp, timestamp);
+        productRepository.saveAllAndFlush(List.of(guide, secondBook, firstBook, album));
+        List<Product> expected = scope.equals("all")
+                ? List.of(album, firstBook, secondBook, guide) : List.of(firstBook, secondBook, guide);
+
+        HttpResponse<String> response = getPath(scope.equals("all")
+                ? "/api/products" : "/api/products?categoryId=" + books.getId());
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
+        assertThat(JsonPath.<List<String>>read(response.body(), "$[*].id"))
+                .containsExactlyElementsOf(expected.stream().map(product -> product.getId().toString()).toList());
+        for (int index = 0; index < expected.size(); index++) {
+            Product product = expected.get(index);
+            String path = "$[" + index + "]";
+            assertThat(JsonPath.<String>read(response.body(), path + ".categoryId"))
+                    .isEqualTo(product.getCategory().getId().toString());
+            assertThat(JsonPath.<String>read(response.body(), path + ".sku")).isEqualTo(product.getSku());
+            assertThat(JsonPath.<String>read(response.body(), path + ".name")).isEqualTo(product.getName());
+            assertThat(JsonPath.<String>read(response.body(), path + ".slug")).isEqualTo(product.getSlug());
+            assertThat(JsonPath.<String>read(response.body(), path + ".description")).isEqualTo(product.getDescription());
+            assertThat(JsonPath.parse(response.body()).read(path + ".price", BigDecimal.class))
+                    .isEqualByComparingTo(product.getPrice());
+            assertThat(JsonPath.<String>read(response.body(), path + ".currency")).isEqualTo(product.getCurrency());
+            assertThat(Instant.parse(JsonPath.read(response.body(), path + ".createdAt"))).isEqualTo(timestamp);
+            assertThat(Instant.parse(JsonPath.read(response.body(), path + ".updatedAt"))).isEqualTo(timestamp);
+        }
+    }
+
+    private void assertEmptyProductArray(HttpResponse<String> response) {
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<List<Object>>read(response.body(), "$")).isEmpty();
+    }
+
     private HttpResponse<String> get(String id) throws IOException, InterruptedException {
+        return getPath("/api/products/" + id);
+    }
+
+    private HttpResponse<String> getPath(String path) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:" + port + "/api/products/" + id))
+                .uri(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10))
                 .GET()
                 .build();

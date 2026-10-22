@@ -1,10 +1,12 @@
 package com.commercecore.catalog.api;
 
+import java.util.List;
 import java.util.UUID;
 
 import com.commercecore.catalog.application.CreateProductCommand;
 import com.commercecore.catalog.application.CreateProductService;
 import com.commercecore.catalog.application.GetProductByIdService;
+import com.commercecore.catalog.application.ListProductsService;
 import com.commercecore.catalog.infrastructure.persistence.Product;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -22,10 +25,22 @@ public class ProductController {
 
     private final CreateProductService createProductService;
     private final GetProductByIdService getProductByIdService;
+    private final ListProductsService listProductsService;
 
-    public ProductController(CreateProductService createProductService, GetProductByIdService getProductByIdService) {
+    public ProductController(CreateProductService createProductService, GetProductByIdService getProductByIdService,
+                             ListProductsService listProductsService) {
         this.createProductService = createProductService;
         this.getProductByIdService = getProductByIdService;
+        this.listProductsService = listProductsService;
+    }
+
+    @GetMapping
+    public List<ProductResponse> list(@RequestParam(name = "categoryId", required = false) UUID categoryId) {
+        return listProductsService.list(categoryId).stream()
+                .map(product -> new ProductResponse(product.getId(), product.getCategory().getId(), product.getSku(),
+                        product.getName(), product.getSlug(), product.getDescription(), product.getPrice(),
+                        product.getCurrency(), product.getCreatedAt(), product.getUpdatedAt()))
+                .toList();
     }
 
     @GetMapping("/{id}")
