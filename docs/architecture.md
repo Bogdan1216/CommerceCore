@@ -43,8 +43,10 @@ metadata, and prices. It must not own physical stock quantities.
 with Web MVC, Actuator health checking, and PostgreSQL/JPA/Flyway infrastructure.
 V1 creates only the service-owned `inventory` schema, with Flyway history in
 `public`. PostgreSQL Testcontainers verify the infrastructure; HTTP smoke tests
-remain independent of the database. No domain tables, inventory domain logic,
-or business endpoints exist yet. The responsibilities below remain planned.
+remain independent of the database. V2 adds `inventory_items` and its JPA model
+and repository. Product references are UUID values without cross-service foreign
+keys. Stock-changing use cases, reservation workflows, and business endpoints
+remain planned.
 
 `inventory-service` owns stock quantities, availability, stock reservations,
 reservation release, inventory commit, and stock adjustments.

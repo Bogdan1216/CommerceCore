@@ -12,14 +12,15 @@ for demonstrating professional Java and Spring backend engineering.
 - Repository directories, ignore rules, and editor formatting defaults.
 
 Inventory provides application bootstrap, `/actuator/health`, and PostgreSQL/JPA
-persistence infrastructure. Flyway V1 creates only the `inventory` schema; there
-are no domain tables, entities, or stock/reservation operations yet. Set
+persistence infrastructure. Flyway V1 creates the `inventory` schema; V2 adds
+`inventory_items`, with a JPA model and repository keyed by external Product UUID.
+Stock-changing use cases and reservation operations are not implemented yet. Set
 `INVENTORY_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_inventory`),
 `INVENTORY_DB_USERNAME`, and `INVENTORY_DB_PASSWORD`; credentials have no defaults.
 Hibernate DDL is disabled and Flyway history lives in `public`, following Catalog's
 migration conventions below. HTTP smoke tests exclude datasource configuration
 and need no database or Docker. Separate Testcontainers tests require Docker and
-verify PostgreSQL connectivity, Flyway V1, and disabled Hibernate schema generation.
+verify Flyway migrations, persistence, quantity constraints, and disabled Hibernate DDL.
 
 Catalog contains application bootstrap, Actuator health checking at
 `/actuator/health`, PostgreSQL/JPA persistence configuration, and HTTP smoke tests.
