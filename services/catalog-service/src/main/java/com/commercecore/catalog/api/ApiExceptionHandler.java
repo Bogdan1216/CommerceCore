@@ -24,7 +24,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        if (exception.getBindingResult().getTarget() instanceof CreateProductRequest) {
+        if (exception.getBindingResult().getTarget() instanceof CreateProductRequest
+                || exception.getBindingResult().getTarget() instanceof UpdateProductRequest) {
             ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
                     "Category ID is required; SKU, name and slug must be nonblank and within their length limits; "
                             + "price must be nonnegative; currency must contain three uppercase ASCII letters.");

@@ -265,6 +265,143 @@ class ProductHttpIntegrationTests {
         }
     }
 
+    @Test
+    void shouldUpdateProductAndMoveItToAnotherCategory() throws IOException, InterruptedException {
+        Product original = persistProduct("BOOK-001", "java-book");
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        Category destination = categoryRepository.saveAndFlush(
+                new Category(UUID.randomUUID(), "Technology", "technology", timestamp, timestamp));
+        String body = VALID_REQUEST.replace("CATEGORY_ID", destination.getId().toString());
+        Instant before = Instant.now();
+
+        HttpResponse<String> response = put(original.getId().toString(), body);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
+        assertThat(JsonPath.<String>read(response.body(), "$.id")).isEqualTo(original.getId().toString());
+        assertThat(JsonPath.<String>read(response.body(), "$.categoryId")).isEqualTo(destination.getId().toString());
+        assertThat(JsonPath.<String>read(response.body(), "$.sku")).isEqualTo(" Book-SKU ");
+        assertThat(JsonPath.<String>read(response.body(), "$.name")).isEqualTo(" Java Book ");
+        assertThat(JsonPath.<String>read(response.body(), "$.slug")).isEqualTo(" Java-Book ");
+        assertThat(JsonPath.<String>read(response.body(), "$.description")).isEqualTo(" A description ");
+        assertThat(JsonPath.parse(response.body()).read("$.price", BigDecimal.class))
+                .isEqualByComparingTo(new BigDecimal("29.9000"));
+        assertThat(JsonPath.<String>read(response.body(), "$.currency")).isEqualTo("USD");
+        assertThat(Instant.parse(JsonPath.read(response.body(), "$.createdAt"))).isEqualTo(original.getCreatedAt());
+        Instant updatedAt = Instant.parse(JsonPath.read(response.body(), "$.updatedAt"));
+        assertThat(updatedAt).isAfter(original.getUpdatedAt()).isBetween(before, Instant.now());
+        Product persisted = productRepository.findById(original.getId()).orElseThrow();
+        assertThat(persisted.getCategory().getId()).isEqualTo(destination.getId());
+        assertThat(persisted.getSku()).isEqualTo(" Book-SKU ");
+        assertThat(persisted.getName()).isEqualTo(" Java Book ");
+        assertThat(persisted.getSlug()).isEqualTo(" Java-Book ");
+        assertThat(persisted.getDescription()).isEqualTo(" A description ");
+        assertThat(persisted.getPrice()).isEqualTo(new BigDecimal("29.9000"));
+        assertThat(persisted.getCurrency()).isEqualTo("USD");
+        assertThat(persisted.getCreatedAt()).isEqualTo(original.getCreatedAt());
+        assertThat(persisted.getUpdatedAt()).isBetween(updatedAt.minusNanos(1_000), updatedAt.plusNanos(1_000));
+    }
+
+    @Test
+    void shouldReturnNotFoundProblemWhenUpdatingUnknownProduct() throws IOException, InterruptedException {
+        String body = VALID_REQUEST.replace("CATEGORY_ID", createCategory().toString());
+
+        assertProblem(put(UUID.randomUUID().toString(), body), 404, "Product not found");
+        assertThat(productRepository.count()).isZero();
+    }
+
+    @Test
+    void shouldLeaveProductUnchangedWhenUpdatingToUnknownCategory() throws IOException, InterruptedException {
+        Product original = persistProduct("BOOK-001", "java-book");
+        String body = VALID_REQUEST.replace("CATEGORY_ID", UUID.randomUUID().toString());
+
+        assertProblem(put(original.getId().toString(), body), 404, "Category not found");
+        assertProductUnchanged(original);
+    }
+
+    @Test
+    void shouldReturnBadRequestProblemWhenUpdatingMalformedProductId() throws IOException, InterruptedException {
+        String body = VALID_REQUEST.replace("CATEGORY_ID", createCategory().toString());
+
+        assertProblem(put("not-a-uuid", body), 400, "Bad Request");
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidRequests")
+    void shouldRejectInvalidUpdateWithoutChangingProduct(String body) throws IOException, InterruptedException {
+        Product original = persistProduct("BOOK-001", "java-book");
+
+        HttpResponse<String> response = put(original.getId().toString(),
+                body.replace("CATEGORY_ID", original.getCategory().getId().toString()));
+
+        assertProblem(response, 400, "Invalid product input");
+        assertProductUnchanged(original);
+    }
+
+    @Test
+    void shouldKeepOwnIdentifiersAndClearDescription() throws IOException, InterruptedException {
+        Product original = persistProduct(" Book-SKU ", " Java-Book ");
+        String body = VALID_REQUEST.replace("CATEGORY_ID", original.getCategory().getId().toString())
+                .replace("\" A description \"", "null");
+
+        HttpResponse<String> response = put(original.getId().toString(), body);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<String>read(response.body(), "$.sku")).isEqualTo(original.getSku());
+        assertThat(JsonPath.<String>read(response.body(), "$.slug")).isEqualTo(original.getSlug());
+        assertThat(JsonPath.<Object>read(response.body(), "$.description")).isNull();
+        Product persisted = productRepository.findById(original.getId()).orElseThrow();
+        assertThat(persisted.getDescription()).isNull();
+        assertThat(persisted.getName()).isEqualTo(" Java Book ");
+        assertThat(productRepository.count()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sku", "slug"})
+    void shouldRejectDuplicateUpdateWithoutChangingProduct(String identifier) throws IOException, InterruptedException {
+        Product original = persistProduct("BOOK-001", "java-book");
+        Category category = original.getCategory();
+        Instant timestamp = original.getCreatedAt();
+        Product other = productRepository.saveAndFlush(new Product(UUID.randomUUID(), category,
+                " Book-SKU ", "Other Book", " Java-Book ", null, BigDecimal.TEN, "EUR", timestamp, timestamp));
+        String body = VALID_REQUEST.replace("CATEGORY_ID", category.getId().toString());
+        body = identifier.equals("sku")
+                ? body.replace(" Java-Book ", "unique-slug") : body.replace(" Book-SKU ", "UNIQUE-SKU");
+
+        HttpResponse<String> response = put(original.getId().toString(), body);
+
+        assertProblem(response, 409, identifier.equals("sku") ? "Duplicate product SKU" : "Duplicate product slug");
+        assertProductUnchanged(original);
+        assertProductUnchanged(other);
+        assertThat(productRepository.count()).isEqualTo(2);
+    }
+
+    private Product persistProduct(String sku, String slug) {
+        Category category = categoryRepository.findById(createCategory()).orElseThrow();
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        return productRepository.saveAndFlush(new Product(UUID.randomUUID(), category, sku, "Original Book", slug,
+                "Original description", new BigDecimal("10.0000"), "EUR", timestamp, timestamp));
+    }
+
+    private void assertProductUnchanged(Product original) {
+        Product persisted = productRepository.findById(original.getId()).orElseThrow();
+        assertThat(persisted.getCategory().getId()).isEqualTo(original.getCategory().getId());
+        assertThat(persisted).usingRecursiveComparison().ignoringFields("category")
+                .withComparatorForType(BigDecimal::compareTo, BigDecimal.class).isEqualTo(original);
+    }
+
+    private HttpResponse<String> put(String id, String body) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/products/" + id))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
     private void assertEmptyProductArray(HttpResponse<String> response) {
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(JsonPath.<List<Object>>read(response.body(), "$")).isEmpty();
