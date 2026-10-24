@@ -5,11 +5,15 @@ for demonstrating professional Java and Spring backend engineering.
 
 ## Currently implemented
 
-- Root Maven parent/aggregator (`pom` packaging) with `catalog-service` as its
-  first Spring Boot service.
+- Root Maven parent/aggregator (`pom` packaging) with `catalog-service` and
+  `inventory-service` Spring Boot modules.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
+
+Inventory currently provides only application bootstrap and `/actuator/health`,
+verified by HTTP smoke tests without a database or Docker. Inventory domain logic
+and persistence remain planned.
 
 Catalog contains application bootstrap, Actuator health checking at
 `/actuator/health`, PostgreSQL/JPA persistence configuration, and HTTP smoke tests.
@@ -58,7 +62,7 @@ Unix/macOS/Linux:
 ```
 
 `validate` checks the reactor configuration; `verify` builds the parent and
-Catalog module and runs its tests.
+Catalog and Inventory modules and runs their tests.
 
 ## Planned
 
