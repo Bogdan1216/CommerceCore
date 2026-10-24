@@ -2,7 +2,13 @@ package com.commercecore.inventory;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Stream;
 
+import com.commercecore.inventory.application.AdjustStockCommand;
+import com.commercecore.inventory.application.AdjustStockService;
+import com.commercecore.inventory.application.InvalidInventoryInputException;
+import com.commercecore.inventory.application.InventoryItemNotFoundException;
+import com.commercecore.inventory.domain.InvalidStockAdjustmentException;
 import com.commercecore.inventory.infrastructure.persistence.InventoryItem;
 import com.commercecore.inventory.infrastructure.persistence.InventoryItemRepository;
 import jakarta.persistence.EntityManager;
@@ -10,6 +16,7 @@ import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -35,14 +42,17 @@ class InventoryDatabaseIntegrationTests {
     private final EntityManagerFactory entityManagerFactory;
     private final InventoryItemRepository inventoryItemRepository;
     private final EntityManager entityManager;
+    private final AdjustStockService adjustStockService;
 
     @Autowired
     InventoryDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManagerFactory entityManagerFactory,
-                                      InventoryItemRepository inventoryItemRepository, EntityManager entityManager) {
+                                      InventoryItemRepository inventoryItemRepository, EntityManager entityManager,
+                                      AdjustStockService adjustStockService) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManagerFactory = entityManagerFactory;
         this.inventoryItemRepository = inventoryItemRepository;
         this.entityManager = entityManager;
+        this.adjustStockService = adjustStockService;
     }
 
     @Test
@@ -155,5 +165,97 @@ class InventoryDatabaseIntegrationTests {
         assertThat(inventoryItemRepository.findByProductId(firstProductId).orElseThrow().getId()).isEqualTo(first.getId());
         assertThat(inventoryItemRepository.findByProductId(secondProductId).orElseThrow().getId()).isEqualTo(second.getId());
         assertThat(inventoryItemRepository.findByProductId(UUID.randomUUID())).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10, 2, 5, 15", "10, 2, -5, 5", "10, 7, -3, 7"})
+    void shouldAdjustAndCommitStockWhilePreservingIdentity(int onHand, int reserved, int delta, int expected) {
+        InventoryItem original = persistStockItem(onHand, reserved);
+        try {
+            Instant before = Instant.now();
+
+            InventoryItem adjusted = adjustStockService.adjust(new AdjustStockCommand(original.getProductId(), delta));
+
+            assertThat(adjusted.getOnHandQuantity()).isEqualTo(expected);
+            assertThat(adjusted.getUpdatedAt()).isBetween(before, Instant.now()).isAfter(original.getUpdatedAt());
+            InventoryItem loaded = inventoryItemRepository.findByProductId(original.getProductId()).orElseThrow();
+            assertThat(loaded.getOnHandQuantity()).isEqualTo(expected);
+            assertThat(loaded.getId()).isEqualTo(original.getId());
+            assertThat(loaded.getProductId()).isEqualTo(original.getProductId());
+            assertThat(loaded.getCreatedAt()).isEqualTo(original.getCreatedAt());
+            assertThat(loaded.getReservedQuantity()).isEqualTo(reserved);
+            assertThat(loaded.getUpdatedAt()).isBetween(adjusted.getUpdatedAt().minusNanos(1_000),
+                    adjusted.getUpdatedAt().plusNanos(1_000));
+        } finally {
+            inventoryItemRepository.deleteById(original.getId());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10, 7, -4", "5, 0, -6", "2147483647, 0, 1"})
+    void shouldRejectInvalidAdjustmentWithoutChangingPersistedState(int onHand, int reserved, int delta) {
+        InventoryItem original = persistStockItem(onHand, reserved);
+        try {
+            assertThatThrownBy(() -> adjustStockService.adjust(new AdjustStockCommand(original.getProductId(), delta)))
+                    .isInstanceOf(InvalidStockAdjustmentException.class);
+
+            assertThat(inventoryItemRepository.findById(original.getId()).orElseThrow())
+                    .usingRecursiveComparison().isEqualTo(original);
+        } finally {
+            inventoryItemRepository.deleteById(original.getId());
+        }
+    }
+
+    @Test
+    void shouldRejectAdjustmentForUnknownProduct() {
+        UUID productId = UUID.randomUUID();
+        long countBefore = inventoryItemRepository.count();
+
+        assertThatThrownBy(() -> adjustStockService.adjust(new AdjustStockCommand(productId, 5)))
+                .isInstanceOf(InventoryItemNotFoundException.class).hasMessageContaining(productId.toString());
+        assertThat(inventoryItemRepository.findByProductId(productId)).isEmpty();
+        assertThat(inventoryItemRepository.count()).isEqualTo(countBefore);
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidAdjustmentCommands")
+    void shouldRejectInvalidAdjustmentInputWithoutChangingPersistedState(AdjustStockCommand command) {
+        InventoryItem original = persistStockItem(10, 2);
+        try {
+            AdjustStockCommand input = command != null && command.productId() != null
+                    ? new AdjustStockCommand(original.getProductId(), command.quantityDelta()) : command;
+
+            assertThatThrownBy(() -> adjustStockService.adjust(input)).isInstanceOf(InvalidInventoryInputException.class);
+            assertThat(inventoryItemRepository.findById(original.getId()).orElseThrow())
+                    .usingRecursiveComparison().isEqualTo(original);
+        } finally {
+            inventoryItemRepository.deleteById(original.getId());
+        }
+    }
+
+    static Stream<AdjustStockCommand> invalidAdjustmentCommands() {
+        return Stream.of(null, new AdjustStockCommand(null, 5), new AdjustStockCommand(UUID.randomUUID(), 0));
+    }
+
+    @Test
+    void shouldAdjustOnlyRequestedInventoryItem() {
+        InventoryItem first = persistStockItem(10, 2);
+        InventoryItem other = persistStockItem(20, 5);
+        try {
+            adjustStockService.adjust(new AdjustStockCommand(first.getProductId(), 5));
+
+            assertThat(inventoryItemRepository.findById(first.getId()).orElseThrow().getOnHandQuantity()).isEqualTo(15);
+            assertThat(inventoryItemRepository.findById(other.getId()).orElseThrow())
+                    .usingRecursiveComparison().isEqualTo(other);
+        } finally {
+            inventoryItemRepository.deleteById(first.getId());
+            inventoryItemRepository.deleteById(other.getId());
+        }
+    }
+
+    private InventoryItem persistStockItem(int onHand, int reserved) {
+        Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
+        return inventoryItemRepository.saveAndFlush(
+                new InventoryItem(UUID.randomUUID(), UUID.randomUUID(), onHand, reserved, timestamp, timestamp));
     }
 }

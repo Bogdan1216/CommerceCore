@@ -14,7 +14,9 @@ for demonstrating professional Java and Spring backend engineering.
 Inventory provides application bootstrap, `/actuator/health`, and PostgreSQL/JPA
 persistence infrastructure. Flyway V1 creates the `inventory` schema; V2 adds
 `inventory_items`, with a JPA model and repository keyed by external Product UUID.
-Stock-changing use cases and reservation operations are not implemented yet. Set
+`AdjustStockService` applies nonzero signed on-hand adjustments while preserving
+reserved stock and rejecting integer overflow. No HTTP adjustment endpoint or
+reservation workflow exists yet; concurrent update protection remains planned. Set
 `INVENTORY_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_inventory`),
 `INVENTORY_DB_USERNAME`, and `INVENTORY_DB_PASSWORD`; credentials have no defaults.
 Hibernate DDL is disabled and Flyway history lives in `public`, following Catalog's
