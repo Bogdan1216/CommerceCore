@@ -168,7 +168,7 @@ class InventoryDatabaseIntegrationTests {
     }
 
     @ParameterizedTest
-    @CsvSource({"10, 2, 5, 15", "10, 2, -5, 5", "10, 7, -3, 7"})
+    @CsvSource({"10, 2, 5, 15", "10, 2, -5, 5", "10, 7, -3, 7", "5, 0, -5, 0"})
     void shouldAdjustAndCommitStockWhilePreservingIdentity(int onHand, int reserved, int delta, int expected) {
         InventoryItem original = persistStockItem(onHand, reserved);
         try {
