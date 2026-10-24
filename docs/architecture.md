@@ -45,8 +45,9 @@ V1 creates only the service-owned `inventory` schema, with Flyway history in
 `public`. PostgreSQL Testcontainers verify the infrastructure; HTTP smoke tests
 remain independent of the database. V2 adds `inventory_items` and its JPA model
 and repository. Product references are UUID values without cross-service foreign
-keys. Stock-changing use cases, reservation workflows, and business endpoints
-remain planned.
+keys. A transactional stock adjustment use case now changes on-hand quantity
+without changing reserved stock. Concurrent adjustments are not protected against
+lost updates yet; locking, reservation workflows, and business endpoints remain planned.
 
 `inventory-service` owns stock quantities, availability, stock reservations,
 reservation release, inventory commit, and stock adjustments.

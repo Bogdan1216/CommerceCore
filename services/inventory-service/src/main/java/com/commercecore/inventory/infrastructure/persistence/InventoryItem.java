@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.commercecore.inventory.domain.InvalidStockAdjustmentException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -47,6 +48,21 @@ public class InventoryItem {
         this.reservedQuantity = reservedQuantity;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt must not be null");
+    }
+
+    public void adjustOnHandQuantity(int quantityDelta) {
+        int newOnHandQuantity;
+        try {
+            newOnHandQuantity = Math.addExact(onHandQuantity, quantityDelta);
+        } catch (ArithmeticException exception) {
+            throw new InvalidStockAdjustmentException("Adjusted on-hand quantity exceeds the integer range", exception);
+        }
+        if (newOnHandQuantity < 0 || newOnHandQuantity < reservedQuantity) {
+            throw new InvalidStockAdjustmentException(
+                    "Adjusted on-hand quantity must be nonnegative and cover reserved stock");
+        }
+        onHandQuantity = newOnHandQuantity;
+        updatedAt = Instant.now();
     }
 
     public UUID getId() {
