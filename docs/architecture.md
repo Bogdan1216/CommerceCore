@@ -39,6 +39,11 @@ metadata, and prices. It must not own physical stock quantities.
 
 ### Inventory Service
 
+`services/inventory-service` now contains an independent Spring Boot application
+with Web MVC, Actuator health checking, and HTTP smoke tests. It has no persistence,
+inventory domain logic, or business endpoints yet. The responsibilities below
+remain planned.
+
 `inventory-service` owns stock quantities, availability, stock reservations,
 reservation release, inventory commit, and stock adjustments.
 
