@@ -1,6 +1,18 @@
 spring:
   application:
     name: inventory-service
+  datasource:
+    url: ${INVENTORY_DB_URL:jdbc:postgresql://localhost:5432/commercecore_inventory}
+    username: ${INVENTORY_DB_USERNAME}
+    password: ${INVENTORY_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate.default_schema: inventory
+  flyway:
+    default-schema: public
 
 management:
   endpoints:

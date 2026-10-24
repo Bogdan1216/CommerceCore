@@ -11,9 +11,15 @@ for demonstrating professional Java and Spring backend engineering.
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
 
-Inventory currently provides only application bootstrap and `/actuator/health`,
-verified by HTTP smoke tests without a database or Docker. Inventory domain logic
-and persistence remain planned.
+Inventory provides application bootstrap, `/actuator/health`, and PostgreSQL/JPA
+persistence infrastructure. Flyway V1 creates only the `inventory` schema; there
+are no domain tables, entities, or stock/reservation operations yet. Set
+`INVENTORY_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_inventory`),
+`INVENTORY_DB_USERNAME`, and `INVENTORY_DB_PASSWORD`; credentials have no defaults.
+Hibernate DDL is disabled and Flyway history lives in `public`, following Catalog's
+migration conventions below. HTTP smoke tests exclude datasource configuration
+and need no database or Docker. Separate Testcontainers tests require Docker and
+verify PostgreSQL connectivity, Flyway V1, and disabled Hibernate schema generation.
 
 Catalog contains application bootstrap, Actuator health checking at
 `/actuator/health`, PostgreSQL/JPA persistence configuration, and HTTP smoke tests.
