@@ -376,6 +376,59 @@ class ProductHttpIntegrationTests {
         assertThat(productRepository.count()).isEqualTo(2);
     }
 
+    @Test
+    void shouldDeleteProductAndReturnNoContentWhilePreservingCategory() throws IOException, InterruptedException {
+        Product product = persistProduct("DELETE-SKU", "delete-product");
+
+        HttpResponse<String> response = delete(product.getId().toString());
+
+        assertThat(response.statusCode()).isEqualTo(204);
+        assertThat(response.body()).isEmpty();
+        assertThat(productRepository.findById(product.getId())).isEmpty();
+        assertThat(categoryRepository.findById(product.getCategory().getId())).isPresent();
+    }
+
+    @Test
+    void shouldReturnNotFoundProblemWhenDeletingUnknownProduct() throws IOException, InterruptedException {
+        HttpResponse<String> response = delete(UUID.randomUUID().toString());
+
+        assertProblem(response, 404, "Product not found");
+        assertThat(JsonPath.<String>read(response.body(), "$.detail"))
+                .isEqualTo("No product exists with the requested ID.");
+    }
+
+    @Test
+    void shouldReturnBadRequestProblemWhenDeletingMalformedProductId() throws IOException, InterruptedException {
+        assertProblem(delete("not-a-uuid"), 400, "Bad Request");
+    }
+
+    @Test
+    void shouldDeleteOnlyRequestedProductThroughHttp() throws IOException, InterruptedException {
+        Product deleted = persistProduct("DELETE-SKU", "delete-product");
+        Product retained = productRepository.saveAndFlush(new Product(UUID.randomUUID(), deleted.getCategory(),
+                "RETAIN-SKU", "Retained Book", "retained-book", "Retained description", new BigDecimal("20.0000"),
+                "USD", deleted.getCreatedAt(), deleted.getUpdatedAt()));
+
+        HttpResponse<String> response = delete(deleted.getId().toString());
+
+        assertThat(response.statusCode()).isEqualTo(204);
+        assertThat(response.body()).isEmpty();
+        assertThat(productRepository.findById(deleted.getId())).isEmpty();
+        assertProductUnchanged(retained);
+        assertThat(categoryRepository.findById(deleted.getCategory().getId())).isPresent();
+    }
+
+    private HttpResponse<String> delete(String id) throws IOException, InterruptedException {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/products/" + id))
+                .timeout(Duration.ofSeconds(10))
+                .DELETE()
+                .build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            return client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
     private Product persistProduct(String sku, String slug) {
         Category category = categoryRepository.findById(createCategory()).orElseThrow();
         Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
