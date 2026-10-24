@@ -12,6 +12,7 @@ import com.commercecore.catalog.application.CreateCategoryService;
 import com.commercecore.catalog.application.CreateProductCommand;
 import com.commercecore.catalog.application.CreateProductService;
 import com.commercecore.catalog.application.DeleteCategoryService;
+import com.commercecore.catalog.application.DeleteProductService;
 import com.commercecore.catalog.application.DuplicateCategorySlugException;
 import com.commercecore.catalog.application.DuplicateProductSkuException;
 import com.commercecore.catalog.application.DuplicateProductSlugException;
@@ -71,6 +72,7 @@ class CatalogDatabaseIntegrationTests {
     private final UpdateCategoryService updateCategoryService;
     private final UpdateProductService updateProductService;
     private final DeleteCategoryService deleteCategoryService;
+    private final DeleteProductService deleteProductService;
 
     @Autowired
     CatalogDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManager entityManager,
@@ -79,7 +81,7 @@ class CatalogDatabaseIntegrationTests {
                                     GetCategoryByIdService getCategoryByIdService, GetProductByIdService getProductByIdService,
                                     ListCategoriesService listCategoriesService, ListProductsService listProductsService,
                                     UpdateCategoryService updateCategoryService, UpdateProductService updateProductService,
-                                    DeleteCategoryService deleteCategoryService) {
+                                    DeleteCategoryService deleteCategoryService, DeleteProductService deleteProductService) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManager = entityManager;
         this.categoryRepository = categoryRepository;
@@ -93,6 +95,7 @@ class CatalogDatabaseIntegrationTests {
         this.updateCategoryService = updateCategoryService;
         this.updateProductService = updateProductService;
         this.deleteCategoryService = deleteCategoryService;
+        this.deleteProductService = deleteProductService;
     }
 
     @Test
@@ -936,6 +939,64 @@ class CatalogDatabaseIntegrationTests {
             assertThat(categoryRepository.findById(id).orElseThrow().getName()).isEqualTo("Renamed Books");
         } finally {
             categoryRepository.deleteById(id);
+        }
+    }
+
+    @Test
+    void shouldDeleteAndCommitProductWhilePreservingCategory() {
+        Category category = persistProductCategory("delete-product-category");
+        Product product = persistProductForUpdate(category, "DELETE-SKU", "delete-product");
+        try {
+            long countBefore = productRepository.count();
+
+            deleteProductService.delete(product.getId());
+
+            assertThat(productRepository.existsById(product.getId())).isFalse();
+            assertThat(productRepository.findById(product.getId())).isEmpty();
+            assertThat(productRepository.count()).isEqualTo(countBefore - 1);
+            assertThat(categoryRepository.findById(category.getId())).isPresent();
+        } finally {
+            productRepository.deleteById(product.getId());
+            categoryRepository.deleteById(category.getId());
+        }
+    }
+
+    @Test
+    void shouldRejectDeletionOfUnknownProduct() {
+        UUID id = UUID.randomUUID();
+
+        assertThatThrownBy(() -> deleteProductService.delete(id))
+                .isInstanceOf(ProductNotFoundException.class)
+                .hasMessageContaining(id.toString());
+    }
+
+    @Test
+    void shouldRejectDeletionWithNullProductId() {
+        assertThatThrownBy(() -> deleteProductService.delete(null))
+                .isInstanceOf(InvalidProductInputException.class)
+                .hasMessage("Product ID is required");
+    }
+
+    @Test
+    void shouldDeleteOnlyRequestedProduct() {
+        Category category = persistProductCategory("delete-isolated-product-category");
+        Product deleted = persistProductForUpdate(category, "DELETE-SKU", "delete-product");
+        Product retained = persistProductForUpdate(category, "RETAIN-SKU", "retain-product");
+        try {
+            var retainedState = jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", retained.getId());
+            long countBefore = productRepository.count();
+
+            deleteProductService.delete(deleted.getId());
+
+            assertThat(productRepository.findById(deleted.getId())).isEmpty();
+            assertThat(productRepository.findById(retained.getId())).isPresent();
+            assertThat(productRepository.count()).isEqualTo(countBefore - 1);
+            assertThat(jdbcTemplate.queryForMap("SELECT * FROM catalog.products WHERE id = ?", retained.getId()))
+                    .isEqualTo(retainedState);
+            assertThat(categoryRepository.findById(category.getId())).isPresent();
+        } finally {
+            productRepository.deleteAllById(List.of(deleted.getId(), retained.getId()));
+            categoryRepository.deleteById(category.getId());
         }
     }
 
