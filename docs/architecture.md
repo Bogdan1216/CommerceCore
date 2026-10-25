@@ -3,9 +3,9 @@
 ## Current state and scope
 
 CommerceCore contains a Java 21 / Spring Boot 4.1.1 Maven reactor with Catalog,
-Inventory, Cart, Order, Payment, and Checkout services. Each service owns PostgreSQL
+Inventory, Cart, Order, Payment, Checkout, and Identity services. Each service owns PostgreSQL
 persistence and Flyway migrations, with real PostgreSQL Testcontainers tests.
-Checkout uses explicit JDBC transactions; the other services use JPA.
+Checkout and Identity use explicit JDBC transactions; the other services use JPA.
 Frontend and provisioned runtime infrastructure remain future work. The sections
 below distinguish implemented capabilities from planned architecture and constraints.
 
@@ -16,7 +16,8 @@ demonstrating distributed-systems engineering. Accepted decisions are recorded i
 [ADR 0004](decisions/0004-inventory-pessimistic-locking.md), and
 [ADR 0005](decisions/0005-stripe-idempotency-and-webhooks.md), and
 [ADR 0006](decisions/0006-checkout-initiation.md), and
-[ADR 0007](decisions/0007-reliable-payment-success-fulfillment.md).
+[ADR 0007](decisions/0007-reliable-payment-success-fulfillment.md), and
+[ADR 0008](decisions/0008-identity-jwt-and-refresh-security.md).
 
 ## Planned components
 
@@ -28,8 +29,28 @@ cross-cutting HTTP concerns. It must contain no domain business logic.
 
 ### Identity Service
 
-`identity-service` owns user accounts, credentials, authentication, and profiles.
-It does not own carts, orders, payments, catalog products, or inventory.
+`identity-service` implements local registration, login, refresh rotation, logout,
+and bearer-authenticated `/api/v1/auth/me`. Its own `identity` schema contains
+users with canonical email, USER/ADMIN roles, refresh families, and digest-only
+refresh-token history. Public registration grants USER only; profiles and role
+administration are not implemented. No cross-service database access exists.
+
+Spring Security delegates adaptive password encoding and RS256 JWT signing and
+validation to framework implementations. Identity loads one external private/public
+RSA pair and publishes only public verification material at `/.well-known/jwks.json`.
+Validation explicitly checks algorithm, signature, issuer, audience, timestamps,
+key ID, UUID subject, and role shape. Access tokens expire after 15 minutes by
+default and remain valid until expiry after logout; no blacklist exists.
+
+Refresh tokens are 256-bit opaque credentials with SHA-256 digests in PostgreSQL.
+Family-first row locking serializes rotation, replay revocation, and logout.
+Rotation changes old/new rows atomically; expected replay denial is returned only
+after family revocation commits. A family's default absolute lifetime is 30 days.
+Real PostgreSQL/security-chain tests cover persistence, rollback, expiry, JWKS,
+forged tokens, and registration/refresh races. See ADR 0008 for details.
+
+Authentication of other services, Gateway integration, email verification, password
+reset, MFA, external/social identity, and edge rate limiting remain deferred.
 
 ### Catalog Service
 
