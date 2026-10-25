@@ -7,10 +7,37 @@ for demonstrating professional Java and Spring backend engineering.
 
 - Root Maven parent/aggregator (`pom` packaging) with `catalog-service`,
   `inventory-service`, `cart-service`, `order-service`, and `payment-service`
-  Spring Boot modules, plus `checkout-service` for initiation and payment fulfillment.
+  Spring Boot modules, plus `checkout-service` for initiation and payment fulfillment
+  and `identity-service` for authentication.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
+
+Identity exposes registration/login/refresh/logout under `/api/v1/auth`, protected
+`GET /api/v1/auth/me`, and public `GET /.well-known/jwks.json`. Registration grants
+USER only; canonical emails are trimmed and lowercased. Passwords preserve input
+and support 12–128 Unicode characters using Spring Security delegating PBKDF2
+encoding. RS256 access JWTs last 15 minutes by default. Opaque 256-bit refresh
+credentials are stored only as SHA-256 digests, rotate atomically, and expire after
+an absolute 30-day family lifetime by default. Reuse revokes the family; logout
+does the same idempotently. **Access JWTs remain valid until expiry after logout.**
+
+Set `IDENTITY_DB_URL` (default `jdbc:postgresql://localhost:5432/commercecore_identity`),
+`IDENTITY_DB_USERNAME`, and `IDENTITY_DB_PASSWORD`. Flyway owns the `identity` schema;
+Identity uses JDBC, with no Hibernate schema generation. Required external RSA
+configuration is `IDENTITY_JWT_PRIVATE_KEY_PATH` (PKCS#8 PEM),
+`IDENTITY_JWT_PUBLIC_KEY_PATH` (X.509 PEM), and stable `IDENTITY_JWT_KEY_ID`.
+Supply a matching RSA keypair of at least 2048 bits outside the repository; missing
+or invalid configuration fails startup. Only the public key is published.
+`IDENTITY_JWT_ISSUER` defaults to `http://localhost:8086`,
+`IDENTITY_JWT_AUDIENCE` to `commercecore-api`, and `IDENTITY_PORT` to 8086.
+Deployment must use HTTPS and protect key files. Automated tests generate keys
+in memory and require no developer secrets.
+
+Identity does not yet secure other services. Email verification, password reset,
+MFA, social/external identity providers, public role administration, and edge rate
+limiting are absent. Login is not yet brute-force protected. See
+[ADR 0008](docs/decisions/0008-identity-jwt-and-refresh-security.md).
 
 Payment owns durable payment attempts, independent of Order lifecycle. Internal
 services create PENDING attempts and mark them SUCCEEDED or FAILED; both outcomes
@@ -193,7 +220,7 @@ Unix/macOS/Linux:
 ```
 
 `validate` checks the reactor configuration; `verify` builds the parent and
-Catalog, Inventory, Cart, Order, Payment, and Checkout modules and runs their tests.
+Catalog, Inventory, Cart, Order, Payment, Checkout, and Identity modules and runs their tests.
 
 ## Planned
 

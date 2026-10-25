@@ -26,6 +26,7 @@
         <module>services/order-service</module>
         <module>services/payment-service</module>
         <module>services/checkout-service</module>
+        <module>services/identity-service</module>
     </modules>
 
     <properties>
