@@ -13,7 +13,8 @@ The architecture supports the project's portfolio and learning objective of
 demonstrating distributed-systems engineering. Accepted decisions are recorded in
 [ADR 0001](decisions/0001-microservice-boundaries.md),
 [ADR 0002](decisions/0002-database-per-service.md), [ADR 0003](decisions/0003-incremental-infrastructure.md), and
-[ADR 0004](decisions/0004-inventory-pessimistic-locking.md).
+[ADR 0004](decisions/0004-inventory-pessimistic-locking.md), and
+[ADR 0005](decisions/0005-stripe-idempotency-and-webhooks.md).
 
 ## Planned components
 
@@ -154,10 +155,8 @@ mechanism and must only be invoked by a trusted backend caller.
 
 ### Payment Service
 
-`payment-service` owns payment attempts, payment state, provider integration,
-future Stripe integration in test mode, and future webhook processing. It does
-not own the order lifecycle. Raw card details must never be stored, and future
-Stripe webhook handling must verify signatures.
+`payment-service` owns payment attempts, payment state, and Stripe integration.
+It does not own the Order lifecycle and stores no raw card details.
 
 `services/payment-service` now owns durable PaymentAttempt records in
 `payment.payment_attempts`, created by Flyway V1 (schema) and V2 (table). Each
@@ -183,20 +182,60 @@ Creation also uses one local transaction; no remote calls or automatic retries
 are involved. Real PostgreSQL tests force competing success/failure operations
 to contend and verify one winner plus an invalid-state rejection.
 
-Only GET `/api/v1/payments/{paymentId}` is public, returning an explicit DTO with
+GET `/api/v1/payments/{paymentId}` returns an explicit DTO with
 id, orderId, amount, currency, status, createdAt, and updatedAt. Missing attempts
 return 404 ProblemDetail; malformed identifiers return 400. Local advice also
-maps invalid input to 400 and invalid transitions to 409. Creation and terminal
-transitions have no public HTTP routes, so frontend amounts are not a payment
+maps invalid input to 400 and invalid transitions to 409. Direct creation and manual
+terminal-state endpoints are absent, so frontend amounts are not a payment
 creation contract. A future trusted caller must obtain authoritative Order data;
 the internal Java contract itself is not an authorization mechanism.
 
-Stripe and provider-specific fields/abstractions are absent. No external funds
-are collected and no Order state is changed by this core. Stripe integration,
-webhook signature verification/idempotency, and checkout coordination remain
-subsequent work. Hibernate DDL and Open EntityManager in View are disabled;
-Testcontainers verify real PostgreSQL behavior while bootstrap smoke tests remain
-Docker-free.
+Stripe PaymentIntent creation is an internal capability backed by the official
+Java SDK 34.0.0 and one StripePaymentGateway boundary. It accepts only a local
+payment UUID and uses persisted amount/currency/order identity. A deterministic
+`commercecore-payment-attempt-{UUID}` key and metadata identify the remote operation.
+API credentials are per-client, retries are not automatic, and no remote call
+holds a database transaction. A separate transactional attachment step locks and
+reconciles the attempt; an already-linked intent is retrieved rather than replaced.
+The internal result includes the client secret, but diagnostic strings redact it
+and no secret is persisted or logged. Configuration comes from STRIPE_SECRET_KEY
+and STRIPE_WEBHOOK_SECRET and is required only when functionality is invoked.
+
+Minor-unit conversion uses exact BigDecimal/integer operations: ordinary charge
+currencies use two decimals, Stripe's zero-decimal currencies use whole units,
+and ISK/UGX require whole units represented times 100. HUF/TWD charge conversion
+retains two decimals; payout rules do not apply. Fractional/overflowing conversions
+fail instead of rounding; provider acceptance/minimum/maximum limits remain Stripe's
+responsibility.
+
+V3 adds a nullable unique stripe_payment_intent_id, attached once through domain
+behavior. V4 adds an append-only event-ID ledger with type, local attempt UUID/FK,
+and processing time. No webhook body, client secret, or speculative provider fields
+are stored. POST `/api/v1/payments/stripe/webhook` passes raw bytes to SDK signature
+verification before business deserialization. Configure the destination for the
+SDK's pinned API version; mismatches fail closed. Verified unsupported events are
+acknowledged without payment mutation. Relevant succeeded/payment_failed events
+must reconcile local UUID metadata, order UUID, provider ID, currency, and amount.
+A missing provider ID can be recovered from verified metadata after validation.
+
+Processing locks PaymentAttempt before checking event history, transitions the
+state, and inserts the processed event in the same transaction. Strict INSERT
+preserves the event PK guarantee, avoiding merge/upsert races. Duplicates for the
+same attempt return 200 as true no-ops, including concurrent delivery. Integrity
+conflicts/invalid terminal transitions are rejected with 409; invalid signatures
+or malformed supported payloads return 400. Relevant infrastructure failures remain
+5xx, never false acknowledgements. PaymentIntent creation/redirects do not establish
+success. A payment_failed event makes this attempt terminal FAILED; retries require
+a new attempt, even if Stripe could reuse the same intent. Different event IDs
+conflicting with terminal state are not silently accepted.
+
+PostgreSQL and real-SDK signature tests use generated test secrets and substitute
+only the external gateway, with no live Stripe dependency. They verify transaction
+boundaries, rollback, recovery, duplicate processing, and actual row-lock contention.
+See ADR 0005 for the finite provider idempotency window and manual reconciliation
+requirement for older ambiguous outcomes. Hibernate DDL and Open EntityManager in
+View stay disabled; smoke tests remain Docker-free. Checkout, frontend collection,
+Order integration, refunds, and automated provider reconciliation remain future work.
 
 ### Notification Service
 

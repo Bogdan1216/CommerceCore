@@ -37,6 +37,9 @@ public class PaymentAttempt {
     @Column(name = "status", nullable = false, length = 16)
     private PaymentStatus status;
 
+    @Column(name = "stripe_payment_intent_id", length = 255, unique = true)
+    private String stripePaymentIntentId;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -81,6 +84,23 @@ public class PaymentAttempt {
         requirePending();
         status = PaymentStatus.SUCCEEDED;
         updatedAt = Instant.now();
+    }
+
+    public void attachStripePaymentIntent(String paymentIntentId) {
+        if (paymentIntentId == null || paymentIntentId.isBlank() || paymentIntentId.length() > 255) {
+            throw new InvalidPaymentInputException("A nonblank Stripe PaymentIntent ID of at most 255 characters is required");
+        }
+        if (stripePaymentIntentId != null && !stripePaymentIntentId.equals(paymentIntentId)) {
+            throw new InvalidPaymentStateException("Payment attempt is already linked to a different Stripe PaymentIntent");
+        }
+        if (stripePaymentIntentId == null) {
+            stripePaymentIntentId = paymentIntentId;
+            updatedAt = Instant.now();
+        }
+    }
+
+    public String getStripePaymentIntentId() {
+        return stripePaymentIntentId;
     }
 
     public void markFailed() {

@@ -1,6 +1,9 @@
 package com.commercecore.payment.api;
 
 import com.commercecore.payment.application.PaymentAttemptNotFoundException;
+import com.commercecore.payment.application.stripe.InvalidStripeWebhookException;
+import com.commercecore.payment.application.stripe.StripeIntegrityException;
+import com.commercecore.payment.infrastructure.stripe.StripeConfigurationException;
 import com.commercecore.payment.domain.InvalidPaymentInputException;
 import com.commercecore.payment.domain.InvalidPaymentStateException;
 import org.springframework.http.HttpStatus;
@@ -11,6 +14,29 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(InvalidStripeWebhookException.class)
+    public ProblemDetail handleInvalidWebhook(InvalidStripeWebhookException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid Stripe webhook.");
+        problem.setTitle("Invalid Stripe webhook");
+        return problem;
+    }
+
+    @ExceptionHandler(StripeIntegrityException.class)
+    public ProblemDetail handleIntegrityConflict(StripeIntegrityException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "The Stripe event could not be reconciled with the payment attempt.");
+        problem.setTitle("Payment reconciliation conflict");
+        return problem;
+    }
+
+    @ExceptionHandler(StripeConfigurationException.class)
+    public ProblemDetail handleStripeUnavailable(StripeConfigurationException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "Stripe functionality is not configured.");
+        problem.setTitle("Stripe unavailable");
+        return problem;
+    }
 
     @ExceptionHandler(PaymentAttemptNotFoundException.class)
     public ProblemDetail handleNotFound(PaymentAttemptNotFoundException exception) {
