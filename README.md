@@ -20,9 +20,27 @@ orchestration using authoritative Order data; no Order lookup exists yet.
 Amounts use BigDecimal, must be positive, and must fit NUMERIC(19,4) exactly
 without rounding. PostgreSQL row locks protect competing terminal transitions.
 
-Only `GET /api/v1/payments/{paymentId}` is public. There is no frontend payment
-creation or success/failure mutation endpoint. Stripe, external payment processing,
-webhook verification/idempotency, and checkout integration remain unimplemented.
+The public read API is `GET /api/v1/payments/{paymentId}`. There is no frontend
+payment creation or success/failure mutation endpoint. Internal Stripe PaymentIntent
+creation now uses the official Java SDK 34.0.0, authoritative PaymentAttempt values,
+and a stable UUID-based idempotency key. It retrieves an already-linked intent and
+persists its immutable provider ID; the client secret is only returned internally,
+never persisted or logged. Stripe calls occur outside database transactions.
+
+`POST /api/v1/payments/stripe/webhook` verifies the raw body with Stripe's SDK,
+reconciles identity/metadata/amount/currency, and handles succeeded/payment_failed
+events. Payment state and a processed-event ID are committed atomically under a
+row lock; duplicate deliveries receive 200 without another mutation. Only verified
+webhooks establish provider success. A payment_failed event terminates that attempt;
+a payment retry requires a new PaymentAttempt. Set `STRIPE_SECRET_KEY` and
+`STRIPE_WEBHOOK_SECRET` only in the process environment when invoking Stripe
+functionality; use Stripe test mode in development. Webhook API versions must
+match the SDK's pinned version. Missing
+configuration fails on use, while smoke tests still boot without Stripe settings.
+Tests use a substituted gateway and locally generated signatures, with no live
+Stripe account or credentials. Checkout and frontend payment collection remain
+unimplemented. See [ADR 0005](docs/decisions/0005-stripe-idempotency-and-webhooks.md)
+for recovery semantics and Stripe's finite idempotency-key retention window.
 Set `PAYMENT_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_payment`),
 `PAYMENT_DB_USERNAME`, and `PAYMENT_DB_PASSWORD`; credentials have no defaults.
 Flyway owns the `payment` schema, with history in `public`; Hibernate DDL and Open
