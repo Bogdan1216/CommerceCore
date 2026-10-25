@@ -38,15 +38,16 @@ public class InitiateCheckoutService {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    public Result initiate(String key, UUID cartId) {
-        if (key == null || !key.matches("[A-Za-z0-9._:-]{1,128}") || cartId == null) {
-            throw new InvalidCheckoutInputException("Cart ID and a valid Idempotency-Key of at most 128 characters are required");
+    public Result initiate(String key, UUID cartId, UUID customerId, String bearerToken) {
+        if (customerId == null || bearerToken == null || bearerToken.isBlank() || cartId == null
+                || key == null || !key.matches("[A-Za-z0-9._:-]{1,128}")) {
+            throw new InvalidCheckoutInputException("Authenticated customer, Cart ID and a valid Idempotency-Key are required");
         }
-        CheckoutSession session = store.createOrLoad(key, cartId);
+        CheckoutSession session = store.createOrLoad(key, cartId, customerId);
         boolean replay = session.status() == CheckoutStatus.PAYMENT_PENDING;
         if (session.status() == CheckoutStatus.CREATED) {
             try {
-                CheckoutPlanner.Plan plan = planner.plan(cartId);
+                CheckoutPlanner.Plan plan = planner.plan(cartId, bearerToken);
                 session = store.plan(session.id(), plan.lines(), plan.amount(), plan.currency());
             } catch (CheckoutConflictException exception) {
                 store.rejectUnplanned(session.id());

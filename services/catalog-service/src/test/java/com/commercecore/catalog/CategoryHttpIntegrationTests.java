@@ -31,6 +31,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CategoryHttpIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
 
     @Container
     @ServiceConnection
@@ -302,7 +307,7 @@ class CategoryHttpIntegrationTests {
     }
 
     private HttpResponse<String> delete(String id) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer())
                 .uri(URI.create("http://localhost:" + port + "/api/v1/categories/" + id))
                 .timeout(Duration.ofSeconds(10))
                 .DELETE()
@@ -313,7 +318,7 @@ class CategoryHttpIntegrationTests {
     }
 
     private HttpResponse<String> put(String id, String body) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer())
                 .uri(URI.create("http://localhost:" + port + "/api/v1/categories/" + id))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
@@ -325,7 +330,7 @@ class CategoryHttpIntegrationTests {
     }
 
     private HttpResponse<String> get(String path) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer())
                 .uri(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10))
                 .GET()
@@ -345,7 +350,7 @@ class CategoryHttpIntegrationTests {
     }
 
     private HttpResponse<String> post(String body) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer())
                 .uri(URI.create("http://localhost:" + port + "/api/v1/categories"))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")

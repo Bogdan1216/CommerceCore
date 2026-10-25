@@ -26,7 +26,7 @@ public class CreateOrderService {
     }
 
     Order create(UUID orderId, UUID checkoutId, CreateOrderCommand command) {
-        if (command == null || command.items() == null) {
+        if (command == null || command.customerId() == null || command.items() == null) {
             throw new InvalidOrderInputException("Order command and item snapshots are required");
         }
         Instant now = Instant.now();
@@ -37,6 +37,6 @@ public class CreateOrderService {
             return new OrderItem(UUID.randomUUID(), item.productId(), item.productName(), item.unitPrice(),
                     item.quantity(), now);
         }).toList();
-        return orderRepository.saveAndFlush(new Order(orderId, checkoutId, command.currency(), items, now, now));
+        return orderRepository.saveAndFlush(new Order(command.customerId(), orderId, checkoutId, command.currency(), items, now, now));
     }
 }

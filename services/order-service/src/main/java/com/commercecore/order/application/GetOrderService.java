@@ -18,7 +18,16 @@ public class GetOrderService {
     }
 
     @Transactional(readOnly = true)
-    public Order get(UUID orderId) {
+    public Order getForCustomer(UUID orderId, UUID customerId) {
+        Order order = getInternal(orderId);
+        if (!order.getCustomerId().equals(customerId)) {
+            throw new OrderNotFoundException(orderId);
+        }
+        return order;
+    }
+
+    @Transactional(readOnly = true)
+    public Order getInternal(UUID orderId) {
         if (orderId == null) {
             throw new InvalidOrderInputException("Order ID is required");
         }

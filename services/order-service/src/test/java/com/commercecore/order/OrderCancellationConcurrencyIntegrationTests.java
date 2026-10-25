@@ -40,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = "spring.datasource.hikari.connection-init-sql=SET statement_timeout TO '10s'")
 class OrderCancellationConcurrencyIntegrationTests {
 
+
     @Container
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -64,7 +65,7 @@ class OrderCancellationConcurrencyIntegrationTests {
     @Test
     @Timeout(40)
     void shouldAllowOnlyOneCompetingCancellation() throws InterruptedException, ExecutionException, TimeoutException {
-        Order created = createOrderService.create(new CreateOrderCommand("EUR", List.of(
+        Order created = createOrderService.create(new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", List.of(
                 new CreateOrderItemCommand(UUID.randomUUID(), "Product", new BigDecimal("10.50"), 2))));
         UUID orderId = created.getId();
         CountDownLatch ready = new CountDownLatch(2);
@@ -81,7 +82,7 @@ class OrderCancellationConcurrencyIntegrationTests {
                             throw new AssertionError("Cancellation start signal timed out");
                         }
                         try {
-                            cancelOrderService.cancel(orderId);
+                            cancelOrderService.cancel(orderId, TestIdentity.CUSTOMER);
                             return true;
                         } catch (InvalidOrderStateException exception) {
                             return false;
@@ -95,7 +96,7 @@ class OrderCancellationConcurrencyIntegrationTests {
 
             assertThat(List.of(futures.get(0).get(10, TimeUnit.SECONDS), futures.get(1).get(10, TimeUnit.SECONDS)))
                     .containsExactlyInAnyOrder(true, false);
-            Order persisted = getOrderService.get(orderId);
+            Order persisted = getOrderService.getInternal(orderId);
             assertThat(persisted.getStatus()).isEqualTo(OrderStatus.CANCELLED);
             assertThat(persisted.getTotalAmount()).isEqualByComparingTo("21.00");
             assertThat(persisted.getItems()).hasSize(1);

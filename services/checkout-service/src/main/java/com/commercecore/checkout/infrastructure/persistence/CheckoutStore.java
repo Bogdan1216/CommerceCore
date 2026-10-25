@@ -4,8 +4,8 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.UUID;
 import java.util.Objects;
+import java.util.UUID;
 
 import com.commercecore.checkout.application.CheckoutConflictException;
 import com.commercecore.checkout.application.CheckoutNotFoundException;
@@ -26,16 +26,16 @@ public class CheckoutStore {
     }
 
     @Transactional
-    public CheckoutSession createOrLoad(String key, UUID cartId) {
+    public CheckoutSession createOrLoad(String key, UUID cartId, UUID customerId) {
         jdbc.update("""
-                INSERT INTO checkout.checkout_sessions(id, idempotency_key, cart_id, status)
-                VALUES (?, ?, ?, 'CREATED') ON CONFLICT (idempotency_key) DO NOTHING
-                """, UUID.randomUUID(), key, cartId);
+                INSERT INTO checkout.checkout_sessions(id, idempotency_key, cart_id, customer_id, status)
+                VALUES (?, ?, ?, ?, 'CREATED') ON CONFLICT (idempotency_key) DO NOTHING
+                """, UUID.randomUUID(), key, cartId, customerId);
         UUID id = jdbc.queryForObject("SELECT id FROM checkout.checkout_sessions WHERE idempotency_key = ?",
                 UUID.class, key);
         CheckoutSession session = load(id);
-        if (!session.cartId().equals(cartId)) {
-            throw new CheckoutConflictException("Idempotency-Key already identifies a different cart");
+        if (!session.cartId().equals(cartId) || !session.customerId().equals(customerId)) {
+            throw new CheckoutConflictException("Idempotency-Key already identifies a different customer or cart");
         }
         return session;
     }
@@ -195,7 +195,7 @@ public class CheckoutStore {
                 line.getObject("product_id", UUID.class), line.getString("product_name"),
                 line.getBigDecimal("unit_price"), line.getInt("quantity"),
                 line.getObject("reservation_id", UUID.class)), id);
-        return new CheckoutSession(id, row.getObject("cart_id", UUID.class),
+        return new CheckoutSession(row.getObject("customer_id", UUID.class), id, row.getObject("cart_id", UUID.class),
                 CheckoutStatus.valueOf(row.getString("status")), row.getBigDecimal("amount"),
                 row.getString("currency"), row.getObject("order_id", UUID.class),
                 row.getObject("payment_attempt_id", UUID.class), row.getTimestamp("created_at").toInstant(),

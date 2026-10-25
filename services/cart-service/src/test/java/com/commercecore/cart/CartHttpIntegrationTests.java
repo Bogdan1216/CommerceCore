@@ -38,6 +38,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CartHttpIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
 
     private static final String PATH = "/api/v1/carts";
 
@@ -82,16 +87,16 @@ class CartHttpIntegrationTests {
         assertThat(loaded.statusCode()).isEqualTo(200);
         assertCartContract(loaded, id);
         assertThat(JsonPath.<List<?>>read(loaded.body(), "$.items")).isEmpty();
-        assertThat(getCartService.get(id).getItems()).isEmpty();
+        assertThat(getCartService.getInternal(id).getItems()).isEmpty();
     }
 
     @Test
     void shouldAddIncrementReplaceAndRemoveItemsThroughHttp() throws IOException, InterruptedException {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
         UUID firstProduct = UUID.randomUUID();
         UUID secondProduct = UUID.randomUUID();
         String itemPath = PATH + "/" + cartId + "/items";
-        Instant createdAt = getCartService.get(cartId).getCreatedAt();
+        Instant createdAt = getCartService.getInternal(cartId).getCreatedAt();
 
         HttpResponse<String> added = request("POST", itemPath, addBody(firstProduct, 2));
 
@@ -108,7 +113,7 @@ class CartHttpIntegrationTests {
 
         assertThat(updated.statusCode()).isEqualTo(200);
         assertCartContract(updated, cartId);
-        assertThat(getCartService.get(cartId).getItems().stream()
+        assertThat(getCartService.getInternal(cartId).getItems().stream()
                 .filter(item -> item.getProductId().equals(firstProduct)).findFirst().orElseThrow().getQuantity()).isEqualTo(7);
         assertThat(Instant.parse(JsonPath.read(updated.body(), "$.createdAt"))).isEqualTo(createdAt);
 
@@ -116,7 +121,7 @@ class CartHttpIntegrationTests {
 
         assertThat(deleted.statusCode()).isEqualTo(204);
         assertThat(deleted.body()).isEmpty();
-        Cart loaded = getCartService.get(cartId);
+        Cart loaded = getCartService.getInternal(cartId);
         assertThat(loaded.getItems()).singleElement().satisfies(item -> {
             assertThat(item.getProductId()).isEqualTo(secondProduct);
             assertThat(item.getQuantity()).isEqualTo(4);
@@ -130,11 +135,11 @@ class CartHttpIntegrationTests {
 
     @Test
     void shouldPreserveStableItemOrderingInHttpResponse() throws IOException, InterruptedException {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
         UUID firstProduct = UUID.randomUUID();
         UUID secondProduct = UUID.randomUUID();
-        addCartItemService.add(new AddCartItemCommand(cartId, secondProduct, 3));
-        addCartItemService.add(new AddCartItemCommand(cartId, firstProduct, 2));
+        addCartItemService.add(new AddCartItemCommand(cartId, secondProduct, 3), TestIdentity.CUSTOMER);
+        addCartItemService.add(new AddCartItemCommand(cartId, firstProduct, 2), TestIdentity.CUSTOMER);
         jdbcTemplate.update("UPDATE cart.cart_items SET created_at = '2026-01-01T00:00:00Z' WHERE cart_id = ?", cartId);
         List<String> expectedProducts = jdbcTemplate.queryForList("""
                 SELECT product_id::text FROM cart.cart_items WHERE cart_id = ? ORDER BY created_at, id
@@ -152,15 +157,15 @@ class CartHttpIntegrationTests {
     @MethodSource("invalidRequests")
     void shouldRejectInvalidHttpInputWithoutChangingPersistedState(String method, String body)
             throws IOException, InterruptedException {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
         UUID productId = UUID.randomUUID();
-        addCartItemService.add(new AddCartItemCommand(cartId, productId, 2));
-        Cart before = getCartService.get(cartId);
+        addCartItemService.add(new AddCartItemCommand(cartId, productId, 2), TestIdentity.CUSTOMER);
+        Cart before = getCartService.getInternal(cartId);
         String path = PATH + "/" + cartId + "/items" + (method.equals("PUT") ? "/" + productId : "");
 
         assertProblem(request(method, path, body), 400, "Invalid cart input");
 
-        Cart loaded = getCartService.get(cartId);
+        Cart loaded = getCartService.getInternal(cartId);
         assertThat(loaded.getUpdatedAt()).isEqualTo(before.getUpdatedAt());
         assertThat(loaded.getItems()).singleElement().satisfies(item -> assertThat(item.getQuantity()).isEqualTo(2));
     }
@@ -197,12 +202,12 @@ class CartHttpIntegrationTests {
     @ParameterizedTest
     @ValueSource(strings = {"PUT", "DELETE"})
     void shouldReturnProblemDetailForMissingCartItem(String method) throws IOException, InterruptedException {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
         String path = PATH + "/" + cartId + "/items/" + UUID.randomUUID();
 
         assertProblem(request(method, path, method.equals("PUT") ? "{\"quantity\":1}" : null),
                 404, "Cart item not found");
-        assertThat(getCartService.get(cartId).getItems()).isEmpty();
+        assertThat(getCartService.getInternal(cartId).getItems()).isEmpty();
     }
 
     @ParameterizedTest
@@ -220,14 +225,14 @@ class CartHttpIntegrationTests {
 
     @Test
     void shouldRejectQuantityOverflowWithProblemDetailAndPreserveTheItem() throws IOException, InterruptedException {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
         UUID productId = UUID.randomUUID();
-        addCartItemService.add(new AddCartItemCommand(cartId, productId, Integer.MAX_VALUE));
+        addCartItemService.add(new AddCartItemCommand(cartId, productId, Integer.MAX_VALUE), TestIdentity.CUSTOMER);
 
         assertProblem(request("POST", PATH + "/" + cartId + "/items", addBody(productId, 1)),
                 400, "Invalid cart quantity");
 
-        assertThat(getCartService.get(cartId).getItems()).singleElement().satisfies(item -> {
+        assertThat(getCartService.getInternal(cartId).getItems()).singleElement().satisfies(item -> {
             assertThat(item.getQuantity()).isEqualTo(Integer.MAX_VALUE);
             assertThat(item.getProductId()).isEqualTo(productId);
         });
@@ -235,7 +240,7 @@ class CartHttpIntegrationTests {
 
     @Test
     void shouldRejectMalformedJsonWithoutExposingImplementationDetails() throws IOException, InterruptedException {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
 
         assertProblem(request("POST", PATH + "/" + cartId + "/items", "{"), 400, "Bad Request");
     }
@@ -269,7 +274,7 @@ class CartHttpIntegrationTests {
     }
 
     private HttpResponse<String> request(String method, String path, String body) throws IOException, InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer()).uri(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10));
         if (body != null) {
             builder.header("Content-Type", "application/json");

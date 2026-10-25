@@ -43,6 +43,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 class InternalOrderIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
     @Container
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -79,9 +84,9 @@ class InternalOrderIntegrationTests {
     @Test
     void shouldPersistCallerIdentityAndAuthoritativeSnapshotsAndReplayUnchanged() {
         assertThat(put(body(checkoutId, "RON", "Catalog snapshot", "1.2345", 3)).statusCode()).isEqualTo(200);
-        Order before = reader.get(orderId);
+        Order before = reader.getInternal(orderId);
         assertThat(put(body(checkoutId, "RON", "Catalog snapshot", "1.234500", 3)).statusCode()).isEqualTo(200);
-        Order after = reader.get(orderId);
+        Order after = reader.getInternal(orderId);
         assertThat(after.getId()).isEqualTo(orderId);
         assertThat(after.getCheckoutId()).isEqualTo(checkoutId);
         assertThat(after.getTotalAmount()).isEqualByComparingTo("3.7035");
@@ -104,7 +109,7 @@ class InternalOrderIntegrationTests {
                 field.equals("name") ? "Different" : "Catalog snapshot",
                 field.equals("price") ? "2.00" : "1.2345", field.equals("quantity") ? 4 : 3);
         assertThat(put(changed).statusCode()).isEqualTo(409);
-        assertThat(reader.get(orderId).getTotalAmount()).isEqualByComparingTo("3.7035");
+        assertThat(reader.getInternal(orderId).getTotalAmount()).isEqualByComparingTo("3.7035");
     }
 
     @Test
@@ -120,7 +125,7 @@ class InternalOrderIntegrationTests {
 
     @Test
     void shouldRejectAnotherOrderIdentityForTheSameCheckout() {
-        CreateOrderCommand command = new CreateOrderCommand("RON", List.of(
+        CreateOrderCommand command = new CreateOrderCommand(TestIdentity.CUSTOMER, "RON", List.of(
                 new CreateOrderItemCommand(productId, "Catalog snapshot", BigDecimal.ONE, 1)));
         service.ensure(UUID.randomUUID(), checkoutId, command);
         assertThat(put(body(checkoutId, "RON", "Catalog snapshot", "1.00", 1)).statusCode()).isEqualTo(409);
@@ -128,19 +133,19 @@ class InternalOrderIntegrationTests {
 
     private String body(UUID checkout, String currency, String name, String price, int quantity) {
         return """
-                {"checkoutId":"%s","currency":"%s","items":[
+                {"customerId":"%s","checkoutId":"%s","currency":"%s","items":[
                     {"productId":"%s","productName":"%s","unitPrice":%s,"quantity":%d}]}
-                """.formatted(checkout, currency, productId, name, price, quantity);
+                """.formatted(TestIdentity.CUSTOMER, checkout, currency, productId, name, price, quantity);
     }
 
     @Test
     void shouldMarkPaidIdempotentlyAndRejectCancellation() {
         put(body(checkoutId, "RON", "Catalog snapshot", "1.2345", 3));
         assertThat(markPaid(checkoutId).statusCode()).isEqualTo(204);
-        Order paid = reader.get(orderId);
+        Order paid = reader.getInternal(orderId);
         assertThat(markPaid(checkoutId).statusCode()).isEqualTo(204);
-        assertThat(reader.get(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.PAID);
-        assertThat(reader.get(orderId).getUpdatedAt()).isEqualTo(paid.getUpdatedAt());
+        assertThat(reader.getInternal(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.PAID);
+        assertThat(reader.getInternal(orderId).getUpdatedAt()).isEqualTo(paid.getUpdatedAt());
         assertThat(http("POST", "/api/v1/orders/" + orderId + "/cancel", null).statusCode()).isEqualTo(409);
         assertThat(http("GET", "/api/v1/orders/" + orderId, null).body()).contains("\"status\":\"PAID\"");
     }
@@ -151,7 +156,7 @@ class InternalOrderIntegrationTests {
         assertThat(markPaid(UUID.randomUUID()).statusCode()).isEqualTo(409);
         assertThat(http("POST", "/api/v1/orders/" + orderId + "/cancel", null).statusCode()).isEqualTo(200);
         assertThat(markPaid(checkoutId).statusCode()).isEqualTo(409);
-        assertThat(reader.get(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.CANCELLED);
+        assertThat(reader.getInternal(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.CANCELLED);
     }
 
     @Test
@@ -171,7 +176,7 @@ class InternalOrderIntegrationTests {
             assertThat(second.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
         }
         assertThat(statistics.getEntityUpdateCount()).as("the paid transition must write exactly once").isEqualTo(1);
-        assertThat(reader.get(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.PAID);
+        assertThat(reader.getInternal(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.PAID);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM orders.orders", Long.class)).isEqualTo(1);
     }
 
@@ -195,10 +200,13 @@ class InternalOrderIntegrationTests {
 
     private HttpResponse<String> http(String method, String path, String body) {
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                     .timeout(Duration.ofSeconds(20)).header("Content-Type", "application/json")
-                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
-                    .build();
+                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
+            if (!path.startsWith("/internal/")) {
+                builder.header("Authorization", TestIdentity.bearer());
+            }
+            HttpRequest request = builder.build();
             return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
         } catch (java.io.IOException exception) {
             throw new java.io.UncheckedIOException(exception);

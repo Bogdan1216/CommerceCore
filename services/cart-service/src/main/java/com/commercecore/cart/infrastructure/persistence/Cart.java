@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-import com.commercecore.cart.domain.CartItemNotFoundException;
 import com.commercecore.cart.domain.CartConsumptionConflictException;
+import com.commercecore.cart.domain.CartItemNotFoundException;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -19,6 +19,9 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "carts", schema = "cart")
 public class Cart {
+
+    @Column(name = "owner_user_id", nullable = false, updatable = false)
+    private UUID ownerUserId;
 
     @Id
     @Column(name = "id", nullable = false, updatable = false)
@@ -37,7 +40,8 @@ public class Cart {
         // Required for JPA field-based hydration.
     }
 
-    public Cart(UUID id, Instant createdAt, Instant updatedAt) {
+    public Cart(UUID ownerUserId, UUID id, Instant createdAt, Instant updatedAt) {
+        this.ownerUserId = Objects.requireNonNull(ownerUserId, "Customer identity is required");
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt must not be null");
@@ -82,6 +86,10 @@ public class Cart {
     private CartItem requireItem(UUID productId) {
         return items.stream().filter(item -> item.getProductId().equals(productId)).findFirst()
                 .orElseThrow(() -> new CartItemNotFoundException(id, productId));
+    }
+
+    public UUID getOwnerUserId() {
+        return ownerUserId;
     }
 
     public UUID getId() {

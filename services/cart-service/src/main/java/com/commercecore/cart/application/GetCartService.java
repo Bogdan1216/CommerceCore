@@ -5,8 +5,8 @@ import java.util.UUID;
 import com.commercecore.cart.infrastructure.persistence.Cart;
 import com.commercecore.cart.infrastructure.persistence.CartRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class GetCartService {
@@ -18,7 +18,27 @@ public class GetCartService {
     }
 
     @Transactional(readOnly = true)
-    public Cart get(UUID cartId) {
+    public Cart getForCustomer(UUID cartId, UUID customerId) {
+        Cart cart = getInternal(cartId);
+        requireOwner(cart, customerId);
+        return cart;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Cart getForCustomerUpdate(UUID cartId, UUID customerId) {
+        Cart cart = getForUpdateInternal(cartId);
+        requireOwner(cart, customerId);
+        return cart;
+    }
+
+    private void requireOwner(Cart cart, UUID customerId) {
+        if (!cart.getOwnerUserId().equals(customerId)) {
+            throw new CartNotFoundException(cart.getId());
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Cart getInternal(UUID cartId) {
         if (cartId == null) {
             throw new InvalidCartInputException("Cart ID is required");
         }
@@ -26,7 +46,7 @@ public class GetCartService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public Cart getForUpdate(UUID cartId) {
+    public Cart getForUpdateInternal(UUID cartId) {
         if (cartId == null) {
             throw new InvalidCartInputException("Cart ID is required");
         }

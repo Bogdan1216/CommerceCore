@@ -26,6 +26,9 @@ import jakarta.persistence.Table;
 @Table(name = "orders", schema = "orders")
 public class Order {
 
+    @Column(name = "customer_id", nullable = false, updatable = false)
+    private UUID customerId;
+
     @Id
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
@@ -53,11 +56,11 @@ public class Order {
         // Required for JPA field-based hydration.
     }
 
-    public Order(UUID id, String currency, List<OrderItem> items, Instant createdAt, Instant updatedAt) {
-        this(id, null, currency, items, createdAt, updatedAt);
+    public Order(UUID customerId, UUID id, String currency, List<OrderItem> items, Instant createdAt, Instant updatedAt) {
+        this(customerId, id, null, currency, items, createdAt, updatedAt);
     }
 
-    public Order(UUID id, UUID checkoutId, String currency, List<OrderItem> items, Instant createdAt, Instant updatedAt) {
+    public Order(UUID customerId, UUID id, UUID checkoutId, String currency, List<OrderItem> items, Instant createdAt, Instant updatedAt) {
         if (currency == null || !currency.matches("[A-Z]{3}")) {
             throw new InvalidOrderInputException("Currency must contain exactly three uppercase ASCII letters");
         }
@@ -70,6 +73,7 @@ public class Order {
                 throw new InvalidOrderInputException("Order items must be present and product IDs must be unique");
             }
         }
+        this.customerId = Objects.requireNonNull(customerId, "Customer identity is required");
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.checkoutId = checkoutId;
         this.status = OrderStatus.CREATED;
@@ -98,6 +102,10 @@ public class Order {
 
     public BigDecimal getTotalAmount() {
         return items.stream().map(OrderItem::getLineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    public UUID getCustomerId() {
+        return customerId;
     }
 
     public UUID getId() {

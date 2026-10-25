@@ -16,7 +16,7 @@ import org.springframework.web.client.RestClientResponseException;
 @Component
 public class OrderClient {
     public record Item(UUID productId, String productName, BigDecimal unitPrice, int quantity) { }
-    public record Request(UUID checkoutId, String currency, List<Item> items) { }
+    public record Request(UUID customerId, UUID checkoutId, String currency, List<Item> items) { }
     public record Result(UUID orderId) { }
     public record PaidRequest(UUID checkoutId) { }
     private final RestClient client;
@@ -26,7 +26,7 @@ public class OrderClient {
     }
 
     public void ensure(CheckoutSession session) {
-        Request request = new Request(session.id(), session.currency(), session.lines().stream()
+        Request request = new Request(session.customerId(), session.id(), session.currency(), session.lines().stream()
                 .map(line -> new Item(line.productId(), line.productName(), line.unitPrice(), line.quantity())).toList());
         try {
             Result result = client.put().uri("/internal/v1/orders/{id}", session.orderId())

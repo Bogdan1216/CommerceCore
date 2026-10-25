@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/internal/v1/orders")
 public class InternalOrderController {
-    public record Request(UUID checkoutId, String currency, List<CreateOrderItemCommand> items) { }
+    public record Request(UUID customerId, UUID checkoutId, String currency, List<CreateOrderItemCommand> items) { }
     public record Result(UUID orderId) { }
 
     private final EnsureOrderService service;
@@ -28,7 +28,7 @@ public class InternalOrderController {
     @PutMapping("/{orderId}")
     public Result ensure(@PathVariable UUID orderId, @RequestBody Request request) {
         Order order = service.ensure(orderId, request.checkoutId(),
-                new CreateOrderCommand(request.currency(), request.items()));
+                new CreateOrderCommand(request.customerId(), request.currency(), request.items()));
         return new Result(order.getId());
     }
 }

@@ -44,10 +44,13 @@ class CheckoutHttpClientTests {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         CartClient client = new CartClient(builder, "http://cart");
+        String token = TestIdentity.token(TestIdentity.CUSTOMER, "USER");
         server.expect(requestTo("http://cart/api/v1/carts/" + cart)).andExpect(method(HttpMethod.GET))
+                .andExpect(request -> assertThat(("Bearer " + token).equals(
+                        request.getHeaders().getFirst("Authorization"))).isTrue())
                 .andRespond(withSuccess("{\"id\":\"" + cart + "\",\"items\":[{\"productId\":\"" + product
                         + "\",\"quantity\":3}],\"createdAt\":\"2026-01-01T00:00:00Z\"}", MediaType.APPLICATION_JSON));
-        assertThat(client.get(cart).items()).containsExactly(new CartClient.Item(product, 3));
+        assertThat(client.get(cart, token).items()).containsExactly(new CartClient.Item(product, 3));
         server.verify();
     }
 
@@ -57,6 +60,7 @@ class CheckoutHttpClientTests {
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         CatalogClient client = new CatalogClient(builder, "http://catalog");
         server.expect(requestTo("http://catalog/api/v1/products/" + product))
+                .andExpect(org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist("Authorization"))
                 .andRespond(withSuccess("{\"id\":\"" + product
                         + "\",\"name\":\"Catalog name\",\"price\":123456789012345.1234,\"currency\":\"RON\",\"sku\":\"SKU-1\"}",
                         MediaType.APPLICATION_JSON));
@@ -120,9 +124,9 @@ class CheckoutHttpClientTests {
         server.expect(requestTo("http://order/internal/v1/orders/" + session.orderId()))
                 .andExpect(method(HttpMethod.PUT))
                 .andExpect(content().json("""
-                        {"checkoutId":"%s","currency":"RON","items":[
+                        {"customerId":"%s","checkoutId":"%s","currency":"RON","items":[
                           {"productId":"%s","productName":"Catalog name","unitPrice":1.2345,"quantity":3}]}
-                        """.formatted(session.id(), product), JsonCompareMode.STRICT))
+                        """.formatted(session.customerId(), session.id(), product), JsonCompareMode.STRICT))
                 .andRespond(withSuccess("{\"orderId\":\"" + session.orderId() + "\"}", MediaType.APPLICATION_JSON));
         client.ensure(session);
         server.verify();
@@ -137,8 +141,8 @@ class CheckoutHttpClientTests {
         server.expect(requestTo("http://payment/internal/v1/payment-attempts/" + session.paymentAttemptId() + "/stripe-intent"))
                 .andExpect(method(HttpMethod.PUT))
                 .andExpect(content().json("""
-                        {"checkoutId":"%s","orderId":"%s","amount":3.7035,"currency":"RON"}
-                        """.formatted(session.id(), session.orderId())))
+                        {"customerId":"%s","checkoutId":"%s","orderId":"%s","amount":3.7035,"currency":"RON"}
+                        """.formatted(session.customerId(), session.id(), session.orderId())))
                 .andRespond(withSuccess("""
                         {"paymentAttemptId":"%s","stripePaymentIntentId":"pi_httpTest","clientSecret":"test-only-token",
                           "amount":3.7035,"currency":"RON","status":"PENDING"}
@@ -155,7 +159,7 @@ class CheckoutHttpClientTests {
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         CartClient client = new CartClient(builder, "http://cart");
         server.expect(requestTo("http://cart/api/v1/carts/" + cart)).andRespond(withStatus(HttpStatus.NOT_FOUND));
-        assertThatThrownBy(() -> client.get(cart)).isInstanceOf(CheckoutConflictException.class);
+        assertThatThrownBy(() -> client.get(cart, TestIdentity.token(TestIdentity.CUSTOMER, "USER"))).isInstanceOf(CheckoutConflictException.class);
         server.verify();
     }
 
@@ -269,7 +273,7 @@ class CheckoutHttpClientTests {
     }
 
     private CheckoutSession session() {
-        return new CheckoutSession(UUID.randomUUID(), cart, CheckoutStatus.ORDER_CREATED, new BigDecimal("3.7035"),
+        return new CheckoutSession(TestIdentity.CUSTOMER, UUID.randomUUID(), cart, CheckoutStatus.ORDER_CREATED, new BigDecimal("3.7035"),
                 "RON", UUID.randomUUID(), UUID.randomUUID(), Instant.now(), Instant.now(), List.of(line()));
     }
 }

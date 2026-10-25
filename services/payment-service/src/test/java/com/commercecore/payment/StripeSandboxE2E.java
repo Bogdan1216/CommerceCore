@@ -42,6 +42,11 @@ import static org.assertj.core.api.Assertions.assertThat;
         "logging.level.com.stripe=OFF",
         "logging.level.com.commercecore.payment.StripeSandboxE2E=INFO"})
 class StripeSandboxE2E {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
 
     private static final Logger LOGGER = LoggerFactory.getLogger(StripeSandboxE2E.class);
     private static final String WEBHOOK_URL = "http://localhost:18086/api/v1/payments/stripe/webhook";
@@ -98,7 +103,7 @@ class StripeSandboxE2E {
             throw new AssertionError("The manual sandbox E2E requires the production Stripe adapter");
         }
         UUID orderId = UUID.randomUUID();
-        UUID paymentId = createAttempt.create(new CreatePaymentAttemptCommand(orderId, new BigDecimal("12.34"), "RON")).getId();
+        UUID paymentId = createAttempt.create(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, new BigDecimal("12.34"), "RON")).getId();
         String intentId;
         try {
             intentId = createIntent.create(paymentId).stripePaymentIntentId();
@@ -109,7 +114,7 @@ class StripeSandboxE2E {
         if (intentId == null || !intentId.matches("pi_[A-Za-z0-9]+")) {
             throw new AssertionError("Stripe did not return a valid PaymentIntent identifier");
         }
-        PaymentAttempt pending = getAttempt.get(paymentId);
+        PaymentAttempt pending = getAttempt.getInternal(paymentId);
         assertThat(pending.getStatus()).isEqualTo(PaymentStatus.PENDING);
         assertAuthoritativeValues(pending, paymentId, orderId, intentId);
         assertThat(jdbcTemplate.queryForList("""
@@ -137,7 +142,7 @@ class StripeSandboxE2E {
     private PaymentAttempt awaitSuccess(UUID paymentId) throws InterruptedException {
         long deadline = System.nanoTime() + WEBHOOK_WAIT.toNanos();
         while (System.nanoTime() < deadline) {
-            PaymentAttempt attempt = getAttempt.get(paymentId);
+            PaymentAttempt attempt = getAttempt.getInternal(paymentId);
             if (attempt.getStatus() == PaymentStatus.SUCCEEDED) {
                 return attempt;
             }

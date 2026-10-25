@@ -41,6 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class PaymentDatabaseIntegrationTests {
 
+
     @Container
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -79,7 +80,7 @@ class PaymentDatabaseIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL ");
         assertThat(jdbcTemplate.queryForList("""
                 SELECT version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank
-                """, String.class)).containsExactly("1", "2", "3", "4", "5", "6");
+                """, String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('payment.payment_attempts')::text", String.class))
                 .isEqualTo("payment.payment_attempts");
         assertThat(entityManagerFactory.getProperties().getOrDefault("hibernate.hbm2ddl.auto", "none")).isEqualTo("none");
@@ -87,7 +88,7 @@ class PaymentDatabaseIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM information_schema.columns
                 WHERE table_schema = 'payment' AND table_name = 'payment_attempts' AND is_nullable = 'NO'
-                """, Long.class)).isEqualTo(7);
+                """, Long.class)).isEqualTo(8);
     }
 
     @ParameterizedTest
@@ -130,8 +131,8 @@ class PaymentDatabaseIntegrationTests {
         UUID orderId = UUID.randomUUID();
         BigDecimal authoritativeAmount = new BigDecimal(amount);
 
-        PaymentAttempt created = createService.create(new CreatePaymentAttemptCommand(orderId, authoritativeAmount, "RON"));
-        PaymentAttempt loaded = getService.get(created.getId());
+        PaymentAttempt created = createService.create(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, authoritativeAmount, "RON"));
+        PaymentAttempt loaded = getService.getInternal(created.getId());
 
         assertThat(loaded.getId()).isNotNull();
         assertThat(loaded.getOrderId()).isEqualTo(orderId);
@@ -154,36 +155,36 @@ class PaymentDatabaseIntegrationTests {
         UUID orderId = UUID.randomUUID();
         return Stream.of(
                 Arguments.of((Object) null),
-                Arguments.of(new CreatePaymentAttemptCommand(null, BigDecimal.ONE, "EUR")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, null, "EUR")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, BigDecimal.ZERO, "EUR")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, new BigDecimal("-1"), "EUR")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, new BigDecimal("0.00001"), "EUR")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, new BigDecimal("1.23456"), "EUR")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, new BigDecimal("1000000000000000"), "EUR")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, BigDecimal.ONE, null)),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, BigDecimal.ONE, "")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, BigDecimal.ONE, " ")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, BigDecimal.ONE, "eur")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, BigDecimal.ONE, "EU")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, BigDecimal.ONE, "EURO")),
-                Arguments.of(new CreatePaymentAttemptCommand(orderId, BigDecimal.ONE, "E1R")));
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, null, BigDecimal.ONE, "EUR")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, null, "EUR")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, BigDecimal.ZERO, "EUR")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, new BigDecimal("-1"), "EUR")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, new BigDecimal("0.00001"), "EUR")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, new BigDecimal("1.23456"), "EUR")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, new BigDecimal("1000000000000000"), "EUR")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, BigDecimal.ONE, null)),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, BigDecimal.ONE, "")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, BigDecimal.ONE, " ")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, BigDecimal.ONE, "eur")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, BigDecimal.ONE, "EU")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, BigDecimal.ONE, "EURO")),
+                Arguments.of(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, BigDecimal.ONE, "E1R")));
     }
 
     @Test
     void shouldAllowIndependentAttemptsForTheSameOrder() {
         UUID orderId = UUID.randomUUID();
-        PaymentAttempt first = createService.create(new CreatePaymentAttemptCommand(orderId, new BigDecimal("34.00"), "EUR"));
-        PaymentAttempt second = createService.create(new CreatePaymentAttemptCommand(orderId, new BigDecimal("34.00"), "EUR"));
+        PaymentAttempt first = createService.create(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, new BigDecimal("34.00"), "EUR"));
+        PaymentAttempt second = createService.create(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, orderId, new BigDecimal("34.00"), "EUR"));
 
         succeededService.markSucceeded(first.getId());
 
-        assertThat(getService.get(first.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
-        assertThat(getService.get(second.getId()).getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(getService.getInternal(first.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(getService.getInternal(second.getId()).getStatus()).isEqualTo(PaymentStatus.PENDING);
         failedService.markFailed(second.getId());
         assertThat(first.getId()).isNotEqualTo(second.getId());
-        assertThat(getService.get(first.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
-        assertThat(getService.get(second.getId()).getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(getService.getInternal(first.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(getService.getInternal(second.getId()).getStatus()).isEqualTo(PaymentStatus.FAILED);
         assertThat(paymentAttemptRepository.findAll()).hasSize(2)
                 .allSatisfy(attempt -> assertThat(attempt.getOrderId()).isEqualTo(orderId));
     }
@@ -193,11 +194,11 @@ class PaymentDatabaseIntegrationTests {
     void shouldTransitionPendingAttemptWithoutChangingItsAuthoritativeValues(PaymentStatus terminal) {
         UUID id = createAttempt().getId();
         jdbcTemplate.update("UPDATE payment.payment_attempts SET updated_at = '2026-01-01T00:00:00Z' WHERE id = ?", id);
-        PaymentAttempt before = getService.get(id);
+        PaymentAttempt before = getService.getInternal(id);
 
         transition(id, terminal);
 
-        PaymentAttempt loaded = getService.get(id);
+        PaymentAttempt loaded = getService.getInternal(id);
         assertThat(loaded.getStatus()).isEqualTo(terminal);
         assertThat(loaded.getUpdatedAt()).isAfter(before.getUpdatedAt());
         assertThat(loaded).usingRecursiveComparison().ignoringFields("status", "updatedAt").isEqualTo(before);
@@ -208,11 +209,11 @@ class PaymentDatabaseIntegrationTests {
     void shouldRejectEveryTerminalTransitionWithoutChangingPersistedState(PaymentStatus first, PaymentStatus second) {
         UUID id = createAttempt().getId();
         transition(id, first);
-        PaymentAttempt before = getService.get(id);
+        PaymentAttempt before = getService.getInternal(id);
 
         assertThatThrownBy(() -> transition(id, second)).isInstanceOf(InvalidPaymentStateException.class);
 
-        assertThat(getService.get(id)).usingRecursiveComparison().isEqualTo(before);
+        assertThat(getService.getInternal(id)).usingRecursiveComparison().isEqualTo(before);
     }
 
     @ParameterizedTest
@@ -226,7 +227,7 @@ class PaymentDatabaseIntegrationTests {
 
     private PaymentAttempt invoke(String operation, UUID id) {
         return switch (operation) {
-            case "get" -> getService.get(id);
+            case "get" -> getService.getInternal(id);
             case "succeed" -> succeededService.markSucceeded(id);
             case "fail" -> failedService.markFailed(id);
             default -> throw new AssertionError("Unknown payment operation");
@@ -242,12 +243,12 @@ class PaymentDatabaseIntegrationTests {
     }
 
     private PaymentAttempt createAttempt() {
-        return createService.create(new CreatePaymentAttemptCommand(UUID.randomUUID(), new BigDecimal("34.00"), "EUR"));
+        return createService.create(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, UUID.randomUUID(), new BigDecimal("34.00"), "EUR"));
     }
 
     private void insertAttempt(UUID orderId, BigDecimal amount, String currency, String status) {
         jdbcTemplate.update("""
-                INSERT INTO payment.payment_attempts (id, order_id, amount, currency, status) VALUES (?, ?, ?, ?, ?)
-                """, UUID.randomUUID(), orderId, amount, currency, status);
+                INSERT INTO payment.payment_attempts (customer_id, id, order_id, amount, currency, status) VALUES (?, ?, ?, ?, ?, ?)
+                """, TestIdentity.CUSTOMER, UUID.randomUUID(), orderId, amount, currency, status);
     }
 }

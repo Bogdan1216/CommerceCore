@@ -1,5 +1,7 @@
 package com.commercecore.cart.application;
 
+import java.util.UUID;
+
 import com.commercecore.cart.infrastructure.persistence.Cart;
 import com.commercecore.cart.infrastructure.persistence.CartRepository;
 import org.springframework.stereotype.Service;
@@ -17,11 +19,11 @@ public class UpdateCartItemQuantityService {
     }
 
     @Transactional
-    public Cart update(UpdateCartItemQuantityCommand command) {
+    public Cart update(UpdateCartItemQuantityCommand command, UUID customerId) {
         if (command == null || command.productId() == null) {
             throw new InvalidCartInputException("Update quantity command and product ID are required");
         }
-        Cart cart = getCartService.getForUpdate(command.cartId());
+        Cart cart = getCartService.getForCustomerUpdate(command.cartId(), customerId);
         cart.changeItemQuantity(command.productId(), command.quantity());
         return cartRepository.saveAndFlush(cart);
     }

@@ -60,6 +60,11 @@ import static org.mockito.Mockito.when;
 @Timeout(90)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CheckoutIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
     private static final UUID CART = UUID.fromString("00000000-0000-0000-0000-000000000010");
     private static final UUID FIRST = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID SECOND = UUID.fromString("80000000-0000-0000-0000-000000000002");
@@ -96,7 +101,7 @@ class CheckoutIntegrationTests {
         jdbc.update("DELETE FROM checkout.checkout_lines");
         jdbc.update("DELETE FROM checkout.checkout_sessions");
         reservations.clear();
-        when(carts.get(CART)).thenAnswer(invocation -> {
+        when(carts.get(org.mockito.ArgumentMatchers.eq(CART), org.mockito.ArgumentMatchers.anyString())).thenAnswer(invocation -> {
             outsideTransaction();
             return new CartClient.Cart(CART, List.of(new CartClient.Item(SECOND, 3), new CartClient.Item(FIRST, 2)));
         });
@@ -143,7 +148,7 @@ class CheckoutIntegrationTests {
         HttpResponse<String> replay = post("checkout-1", "{\"cartId\":\"" + CART + "\"}");
         assertThat(replay.statusCode()).isEqualTo(200);
         assertThat(replay.body()).isEqualTo(first.body());
-        verify(carts, times(1)).get(CART);
+        verify(carts, times(1)).get(org.mockito.ArgumentMatchers.eq(CART), org.mockito.ArgumentMatchers.anyString());
         verify(inventory, times(2)).reserve(any());
         verify(orders, times(1)).ensure(any());
         verify(payments, times(2)).initialize(any());
@@ -163,7 +168,7 @@ class CheckoutIntegrationTests {
     void shouldRejectInvalidIdempotencyKeys(String key) throws Exception {
         String value = key.equals("too-long") ? "x".repeat(129) : key;
         assertThat(post(value, "{\"cartId\":\"" + CART + "\"}").statusCode()).isEqualTo(400);
-        verify(carts, never()).get(any());
+        verify(carts, never()).get(any(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
@@ -173,12 +178,12 @@ class CheckoutIntegrationTests {
         assertThat(post("null-cart", "{\"cartId\":null}").statusCode()).isEqualTo(400);
         assertThat(post("injected-price", "{\"cartId\":\"" + CART + "\",\"amount\":1,\"currency\":\"USD\"}")
                 .statusCode()).isEqualTo(400);
-        verify(carts, never()).get(any());
+        verify(carts, never()).get(any(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
     void shouldRejectEmptyCartBeforePlanningSideEffects() throws Exception {
-        when(carts.get(CART)).thenReturn(new CartClient.Cart(CART, List.of()));
+        when(carts.get(org.mockito.ArgumentMatchers.eq(CART), org.mockito.ArgumentMatchers.anyString())).thenReturn(new CartClient.Cart(CART, List.of()));
         assertThat(post("empty", "{\"cartId\":\"" + CART + "\"}").statusCode()).isEqualTo(409);
         assertNoDistributedEffects();
     }
@@ -200,7 +205,7 @@ class CheckoutIntegrationTests {
 
     @Test
     void shouldRejectKeyReuseForAnotherCart() throws Exception {
-        service.initiate("same-key", CART);
+        service.initiate("same-key", CART, TestIdentity.CUSTOMER, TestIdentity.token(TestIdentity.CUSTOMER, "USER"));
         assertThat(post("same-key", "{\"cartId\":\"" + UUID.randomUUID() + "\"}").statusCode()).isEqualTo(409);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM checkout.checkout_sessions", Long.class)).isEqualTo(1);
     }
@@ -239,7 +244,7 @@ class CheckoutIntegrationTests {
         assertThat(after.orderId()).isEqualTo(before.orderId());
         assertThat(after.paymentAttemptId()).isEqualTo(before.paymentAttemptId());
         assertThat(after.status()).isEqualTo(CheckoutStatus.PAYMENT_PENDING);
-        verify(carts, times(1)).get(CART);
+        verify(carts, times(1)).get(org.mockito.ArgumentMatchers.eq(CART), org.mockito.ArgumentMatchers.anyString());
         if (!failedBoundary.equals("inventory")) verify(inventory, times(2)).reserve(any());
         verify(inventory, never()).release(any());
     }
@@ -278,9 +283,9 @@ class CheckoutIntegrationTests {
 
     @Test
     void shouldRejectOuterTransactionBeforeAnyRemoteCall() {
-        assertThatThrownBy(() -> transactions.execute(status -> service.initiate("outer", CART)))
+        assertThatThrownBy(() -> transactions.execute(status -> service.initiate("outer", CART, TestIdentity.CUSTOMER, TestIdentity.token(TestIdentity.CUSTOMER, "USER"))))
                 .isInstanceOf(IllegalTransactionStateException.class);
-        verify(carts, never()).get(any());
+        verify(carts, never()).get(any(), org.mockito.ArgumentMatchers.anyString());
     }
 
     @Test
@@ -291,7 +296,7 @@ class CheckoutIntegrationTests {
             planners.countDown();
             assertThat(planners.await(10, TimeUnit.SECONDS)).isTrue();
             return new CartClient.Cart(CART, List.of(new CartClient.Item(SECOND, 3), new CartClient.Item(FIRST, 2)));
-        }).when(carts).get(CART);
+        }).when(carts).get(org.mockito.ArgumentMatchers.eq(CART), org.mockito.ArgumentMatchers.anyString());
         CompletableFuture<HttpResponse<String>> first = CompletableFuture.supplyAsync(() -> uncheckedPost("concurrent"));
         CompletableFuture<HttpResponse<String>> second = CompletableFuture.supplyAsync(() -> uncheckedPost("concurrent"));
         HttpResponse<String> one = first.get(30, TimeUnit.SECONDS);
@@ -349,7 +354,7 @@ class CheckoutIntegrationTests {
 
     private HttpResponse<String> request(String method, String path, String key, String body)
             throws java.io.IOException, InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Authorization", TestIdentity.bearer())
                 .timeout(Duration.ofSeconds(25)).header("Content-Type", "application/json");
         if (key != null) builder.header("Idempotency-Key", key);
         builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));

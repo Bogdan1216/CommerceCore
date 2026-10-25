@@ -37,6 +37,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PaymentHttpIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
 
     private static final String PATH = "/api/v1/payments";
 
@@ -71,13 +76,13 @@ class PaymentHttpIntegrationTests {
     @ParameterizedTest
     @EnumSource(PaymentStatus.class)
     void shouldExposeOnlyExplicitPaymentAttemptFields(PaymentStatus status) throws IOException, InterruptedException {
-        UUID id = createService.create(new CreatePaymentAttemptCommand(UUID.randomUUID(), new BigDecimal("34.0000"), "EUR")).getId();
+        UUID id = createService.create(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, UUID.randomUUID(), new BigDecimal("34.0000"), "EUR")).getId();
         if (status == PaymentStatus.SUCCEEDED) {
             succeededService.markSucceeded(id);
         } else if (status == PaymentStatus.FAILED) {
             failedService.markFailed(id);
         }
-        PaymentAttempt expected = getService.get(id);
+        PaymentAttempt expected = getService.getInternal(id);
 
         HttpResponse<String> response = request("GET", PATH + "/" + id, null);
 
@@ -92,7 +97,7 @@ class PaymentHttpIntegrationTests {
         assertThat(payment.get("status")).isEqualTo(status.name());
         assertThat(Instant.parse((String) payment.get("createdAt"))).isEqualTo(expected.getCreatedAt());
         assertThat(Instant.parse((String) payment.get("updatedAt"))).isEqualTo(expected.getUpdatedAt());
-        assertThat(getService.get(id)).usingRecursiveComparison().isEqualTo(expected);
+        assertThat(getService.getInternal(id)).usingRecursiveComparison().isEqualTo(expected);
     }
 
     @Test
@@ -111,7 +116,7 @@ class PaymentHttpIntegrationTests {
                 {"orderId":"00000000-0000-0000-0000-000000000001","amount":0.01,"currency":"EUR"}
                 """);
 
-        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.statusCode()).isEqualTo(403);
         assertThat(paymentAttemptRepository.count()).isZero();
     }
 
@@ -125,7 +130,7 @@ class PaymentHttpIntegrationTests {
     }
 
     private HttpResponse<String> request(String method, String path, String body) throws IOException, InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer()).uri(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10));
         if (body != null) {
             builder.header("Content-Type", "application/json");

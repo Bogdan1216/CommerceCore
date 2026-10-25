@@ -40,7 +40,7 @@ public class ConsumeCheckoutCartService {
             }
             return;
         }
-        Cart cart = reader.getForUpdate(cartId);
+        Cart cart = reader.getForUpdateInternal(cartId);
         quantities.forEach(cart::consumePurchasedQuantity);
         carts.saveAndFlush(cart);
         jdbc.update("INSERT INTO cart.cart_consumptions(checkout_id, cart_id) VALUES (?, ?)", checkoutId, cartId);

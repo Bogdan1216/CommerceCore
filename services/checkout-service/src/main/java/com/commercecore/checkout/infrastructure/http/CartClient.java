@@ -3,11 +3,11 @@ package com.commercecore.checkout.infrastructure.http;
 import java.util.List;
 import java.util.UUID;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.commercecore.checkout.application.CheckoutConflictException;
 import com.commercecore.checkout.application.CheckoutUnavailableException;
 import com.commercecore.checkout.application.FulfillmentIntegrityException;
 import com.commercecore.checkout.domain.CheckoutSession;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -25,15 +25,16 @@ public class CartClient {
         this.client = builder.clone().baseUrl(baseUrl).build();
     }
 
-    public Cart get(UUID id) {
+    public Cart get(UUID id, String bearerToken) {
         try {
-            Cart cart = client.get().uri("/api/v1/carts/{id}", id).retrieve().body(Cart.class);
+            Cart cart = client.get().uri("/api/v1/carts/{id}", id)
+                    .headers(headers -> headers.setBearerAuth(bearerToken)).retrieve().body(Cart.class);
             if (cart == null || !id.equals(cart.id()) || cart.items() == null) {
                 throw new CheckoutUnavailableException("Cart returned an invalid response");
             }
             return cart;
         } catch (RestClientResponseException exception) {
-            if (exception.getStatusCode().value() == 404) {
+            if (exception.getStatusCode().value() == 404 || exception.getStatusCode().value() == 403) {
                 throw new CheckoutConflictException("The requested cart does not exist", exception);
             }
             throw new CheckoutUnavailableException("Cart is unavailable", exception);

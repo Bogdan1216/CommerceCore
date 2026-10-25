@@ -3,9 +3,10 @@
 ## Current state and scope
 
 CommerceCore contains a Java 21 / Spring Boot 4.1.1 Maven reactor with Catalog,
-Inventory, Cart, Order, Payment, Checkout, and Identity services. Each service owns PostgreSQL
+Inventory, Cart, Order, Payment, Checkout, Identity, and API Gateway services. Each business service owns PostgreSQL
 persistence and Flyway migrations, with real PostgreSQL Testcontainers tests.
-Checkout and Identity use explicit JDBC transactions; the other services use JPA.
+Checkout and Identity use explicit JDBC transactions; Catalog, Inventory, Cart,
+Order and Payment use JPA. Gateway has no database.
 Frontend and provisioned runtime infrastructure remain future work. The sections
 below distinguish implemented capabilities from planned architecture and constraints.
 
@@ -23,9 +24,26 @@ demonstrating distributed-systems engineering. Accepted decisions are recorded i
 
 ### API Gateway
 
-`api-gateway` will provide the external backend entry point and route incoming
-requests. Future responsibilities include authentication/token propagation and
-cross-cutting HTTP concerns. It must contain no domain business logic.
+`api-gateway` is the public Spring Cloud Gateway Server WebFlux edge. Its isolated
+Spring Cloud BOM is 2025.1.2 (Gateway 5.0.2), compatible with Boot 4.1.1. Static URL
+routes expose Identity, Catalog, Cart, Checkout, Order, Payment GET and Inventory
+management; there is no catch-all or service discovery. Internal APIs are never
+routed. Stripe webhooks use direct signature-verified Payment ingress.
+
+Gateway and every public resource service validate RS256 signature, issuer,
+audience, required expiration/not-before, UUID subject and USER/ADMIN roles using
+Identity JWKS and Nimbus caching. No private key leaves Identity and no per-request
+Identity user lookup is added. Original bearer credentials are forwarded, not
+converted to spoofable user headers or replacement tokens. Gateway strips the four
+unsupported identity headers. Stateless bearer APIs disable CSRF because no ambient
+authentication cookies are used; form login, HTTP Basic and wildcard CORS are absent.
+
+Catalog reads are public and writes require ADMIN. Public Inventory management
+requires ADMIN. Cart/Checkout/Order/Payment require JWT plus durable ownership in
+application operations; even ADMIN cannot impersonate another customer. Missing or
+not-owned resources consistently return 404. Public input cannot choose ownership.
+Gateway does no domain ownership queries. See
+[ADR 0010](decisions/0010-gateway-jwt-and-customer-ownership.md).
 
 ### Identity Service
 
@@ -49,8 +67,8 @@ after family revocation commits. A family's default absolute lifetime is 30 days
 Real PostgreSQL/security-chain tests cover persistence, rollback, expiry, JWKS,
 forged tokens, and registration/refresh races. See ADR 0008 for details.
 
-Authentication of other services, Gateway integration, email verification, password
-reset, MFA, external/social identity, and edge rate limiting remain deferred.
+Email verification, password reset, MFA, external/social identity, and edge rate
+limiting remain deferred. Identity signing and refresh behavior are unchanged.
 
 ### Catalog Service
 
@@ -141,7 +159,8 @@ checkout consumption cannot overwrite concurrent additions. Internal PUT
 consumption and subtracts only purchased quantities. Identical replay is a no-op;
 conflicting cart/quantities return 409. Missing or insufficient matching quantities
 also conflict, preserving data. Cart V3 owns the immutable consumption records and
-lines. Cart has no ownership/authentication, prices or totals and remains distinct
+lines. Cart now persists immutable owner_user_id and enforces JWT-subject ownership;
+it has no prices or totals and remains distinct
 from an Order; Checkout still obtains authoritative Catalog prices.
 
 ### Order Service
@@ -192,7 +211,8 @@ createdAt, then canonical UUID order, consistent with Cart. Hibernate DDL and
 Open EntityManager in View remain disabled. PostgreSQL Testcontainers verify
 migrations, constraints, exact money, snapshot persistence, cancellation, query
 count, competing cancellations, and absence of public creation. Smoke tests
-remain Docker-free. Authentication/ownership remain future work;
+remain Docker-free. Order persists immutable customer_id propagated from Checkout;
+public read/cancel checks JWT-subject ownership, including for ADMIN.
 the internal creation contract itself is not an authorization
 mechanism and must only be invoked by a trusted backend caller.
 
@@ -380,6 +400,25 @@ flowchart TB
     payment --> paymentStore[(Payment-owned persistence)]
     notification --> notificationStore[(Notification-owned persistence)]
 ```
+
+## Customer authorization and internal trust
+
+The identity path is JWT.sub -> Cart.owner_user_id -> Checkout.customer_id ->
+Order.customer_id -> PaymentAttempt.customer_id. Checkout validates access to the
+Cart via its public GET with the original customer bearer. Other Cart owners receive
+404. Replay checks bind Checkout key/cart/customer, Order identity/snapshots/customer,
+and Payment identity/amount/customer. Fulfillment uses durable identities and internal
+APIs after access-token expiry; it never stores or needs the customer JWT.
+
+Cart V4, Checkout V3, Order V5 and Payment V7 add mandatory external UUID ownership
+references, without cross-service foreign keys or invented backfill IDs. Current
+fresh-development migrations fail on populated unowned databases; an explicit
+legacy-data ownership migration plan is required before deployment there.
+
+Resource services intentionally permit direct internal workflow ingress without user
+JWT. Those ports require trusted network isolation. Gateway exclusion alone does not
+secure a directly exposed service port. Service-to-service cryptographic authentication,
+mTLS and client credentials remain deferred; this is not a zero-trust architecture.
 
 ## Data ownership
 

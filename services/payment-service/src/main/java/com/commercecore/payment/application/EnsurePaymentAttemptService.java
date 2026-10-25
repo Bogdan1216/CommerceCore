@@ -23,12 +23,12 @@ public class EnsurePaymentAttemptService {
     }
 
     @Transactional
-    public PaymentAttempt ensure(UUID paymentId, UUID checkoutId, UUID orderId, BigDecimal amount, String currency) {
-        if (paymentId == null || checkoutId == null) {
+    public PaymentAttempt ensure(UUID customerId, UUID paymentId, UUID checkoutId, UUID orderId, BigDecimal amount, String currency) {
+        if (customerId == null || paymentId == null || checkoutId == null) {
             throw new InvalidPaymentInputException("Payment and checkout IDs are required");
         }
         Instant now = Instant.now();
-        PaymentAttempt candidate = new PaymentAttempt(paymentId, checkoutId, orderId, amount, currency, now, now);
+        PaymentAttempt candidate = new PaymentAttempt(customerId, paymentId, checkoutId, orderId, amount, currency, now, now);
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", row -> { }, "checkout:" + checkoutId);
         if (jdbc.queryForObject("SELECT count(*) FROM payment.payment_attempts WHERE checkout_id = ? AND id <> ?",
                 Long.class, checkoutId, paymentId) != 0) {
@@ -39,7 +39,7 @@ public class EnsurePaymentAttemptService {
         if (existing == null) {
             return attempts.saveAndFlush(candidate);
         }
-        if (!Objects.equals(existing.getCheckoutId(), checkoutId) || !existing.getOrderId().equals(orderId)
+        if (!existing.getCustomerId().equals(customerId) || !Objects.equals(existing.getCheckoutId(), checkoutId) || !existing.getOrderId().equals(orderId)
                 || existing.getAmount().compareTo(amount) != 0 || !existing.getCurrency().equals(currency)) {
             throw new PaymentIdentityConflictException();
         }
