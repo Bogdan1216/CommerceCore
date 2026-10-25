@@ -27,7 +27,7 @@ public class ReserveStockService {
         if (command == null || command.productId() == null || command.quantity() <= 0) {
             throw new InvalidInventoryInputException("Product ID and a positive reservation quantity are required");
         }
-        InventoryItem item = inventoryItemRepository.findByProductId(command.productId())
+        InventoryItem item = inventoryItemRepository.findByProductIdForUpdate(command.productId())
                 .orElseThrow(() -> new InventoryItemNotFoundException(command.productId()));
         item.reserve(command.quantity());
         Instant now = Instant.now();

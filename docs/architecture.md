@@ -16,8 +16,8 @@ implementation.
 The architecture supports the project's portfolio and learning objective of
 demonstrating distributed-systems engineering. Accepted decisions are recorded in
 [ADR 0001](decisions/0001-microservice-boundaries.md),
-[ADR 0002](decisions/0002-database-per-service.md), and
-[ADR 0003](decisions/0003-incremental-infrastructure.md).
+[ADR 0002](decisions/0002-database-per-service.md), [ADR 0003](decisions/0003-incremental-infrastructure.md), and
+[ADR 0004](decisions/0004-inventory-pessimistic-locking.md).
 
 ## Planned components
 
@@ -46,8 +46,8 @@ V1 creates only the service-owned `inventory` schema, with Flyway history in
 remain independent of the database. V2 adds `inventory_items` and its JPA model
 and repository. Product references are UUID values without cross-service foreign
 keys. A transactional stock adjustment use case now changes on-hand quantity
-without changing reserved stock. Concurrent adjustments are not protected against
-lost updates yet. The `/api/v1/inventory-items` API now exposes initialization,
+without changing reserved stock. Stock mutations now use PostgreSQL row-level
+pessimistic locking. The `/api/v1/inventory-items` API exposes initialization,
 retrieval by Product UUID, and stock adjustment. Initialization accepts arbitrary
 Product UUIDs without contacting Catalog. V3 adds reservations associated by
 Product UUID through application invariants, without a database FK or JPA
@@ -58,9 +58,15 @@ states reject further release/commit operations. Reserve increases reserved stoc
 release decreases reserved stock without increasing on-hand stock; commit decreases
 both equally. Item and reservation changes share one local transaction. The
 `/api/v1/inventory-reservations` API exposes creation, retrieval, release, and commit.
-Sequential correctness is tested. Concurrency protection and concurrent
-anti-overselling tests remain pending; current read/change/save operations are not
-safe against competing transactions.
+Adjust and reserve lock the InventoryItem before evaluating its quantities.
+Release and commit lock the reservation first, then the InventoryItem, in one
+transaction. Mutations serialize per item; terminal transitions cannot apply twice.
+GET queries remain ordinary reads, and initialization still relies on UNIQUE for
+product identity. There is no JVM-global lock, so unrelated products remain
+independent. Real PostgreSQL concurrent tests verify anti-overselling, duplicate
+transition prevention, and adjustment races. This strategy was selected for
+correctness and simplicity in the current design; see
+[ADR 0004](decisions/0004-inventory-pessimistic-locking.md).
 
 `inventory-service` owns stock quantities, availability, stock reservations,
 reservation release, inventory commit, and stock adjustments.
@@ -169,9 +175,10 @@ If two customers simultaneously attempt to buy the final available unit, at
 most one reservation may succeed for that unit. Available stock must always
 satisfy `available stock >= 0`.
 
-Optimistic locking, pessimistic locking, or another database-safe strategy will
-be evaluated when Inventory Service is implemented. No strategy is selected
-yet. The chosen behavior must be verified with concurrent integration tests.
+Inventory now uses PostgreSQL pessimistic row locks within each stock-changing
+transaction, as recorded in ADR 0004. Real concurrent PostgreSQL tests verify that
+competing reservations cannot exceed on-hand stock and that each reservation's
+terminal effect is applied at most once. Checkout coordination remains planned.
 
 ## Future reliability requirements
 

@@ -26,11 +26,11 @@ public class ReleaseReservationService {
         if (reservationId == null) {
             throw new InvalidInventoryInputException("Reservation ID is required");
         }
-        InventoryReservation reservation = reservationRepository.findById(reservationId)
+        InventoryReservation reservation = reservationRepository.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new ReservationNotFoundException(reservationId));
-        reservation.release();
-        InventoryItem item = inventoryItemRepository.findByProductId(reservation.getProductId())
+        InventoryItem item = inventoryItemRepository.findByProductIdForUpdate(reservation.getProductId())
                 .orElseThrow(() -> new InventoryItemNotFoundException(reservation.getProductId()));
+        reservation.release();
         item.release(reservation.getQuantity());
         inventoryItemRepository.save(item);
         return reservationRepository.saveAndFlush(reservation);
