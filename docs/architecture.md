@@ -47,7 +47,20 @@ remain independent of the database. V2 adds `inventory_items` and its JPA model
 and repository. Product references are UUID values without cross-service foreign
 keys. A transactional stock adjustment use case now changes on-hand quantity
 without changing reserved stock. Concurrent adjustments are not protected against
-lost updates yet; locking, reservation workflows, and business endpoints remain planned.
+lost updates yet. The `/api/v1/inventory-items` API now exposes initialization,
+retrieval by Product UUID, and stock adjustment. Initialization accepts arbitrary
+Product UUIDs without contacting Catalog. V3 adds reservations associated by
+Product UUID through application invariants, without a database FK or JPA
+association. Only reservation-ID lookups are exposed, so no Product index is added.
+
+The reservation lifecycle is ACTIVE -> RELEASED or ACTIVE -> COMMITTED. Terminal
+states reject further release/commit operations. Reserve increases reserved stock;
+release decreases reserved stock without increasing on-hand stock; commit decreases
+both equally. Item and reservation changes share one local transaction. The
+`/api/v1/inventory-reservations` API exposes creation, retrieval, release, and commit.
+Sequential correctness is tested. Concurrency protection and concurrent
+anti-overselling tests remain pending; current read/change/save operations are not
+safe against competing transactions.
 
 `inventory-service` owns stock quantities, availability, stock reservations,
 reservation release, inventory commit, and stock adjustments.
