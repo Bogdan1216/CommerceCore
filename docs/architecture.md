@@ -47,7 +47,9 @@ remain independent of the database. V2 adds `inventory_items` and its JPA model
 and repository. Product references are UUID values without cross-service foreign
 keys. A transactional stock adjustment use case now changes on-hand quantity
 without changing reserved stock. Concurrent adjustments are not protected against
-lost updates yet; locking, reservation workflows, and business endpoints remain planned.
+lost updates yet. The `/api/v1/inventory-items` API now exposes initialization,
+retrieval by Product UUID, and stock adjustment. Initialization accepts arbitrary
+Product UUIDs without contacting Catalog. Locking and reservation workflows remain planned.
 
 `inventory-service` owns stock quantities, availability, stock reservations,
 reservation release, inventory commit, and stock adjustments.

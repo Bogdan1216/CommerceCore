@@ -6,6 +6,10 @@ import java.util.stream.Stream;
 
 import com.commercecore.inventory.application.AdjustStockCommand;
 import com.commercecore.inventory.application.AdjustStockService;
+import com.commercecore.inventory.application.GetInventoryItemService;
+import com.commercecore.inventory.application.InitializeInventoryItemCommand;
+import com.commercecore.inventory.application.InitializeInventoryItemService;
+import com.commercecore.inventory.application.InventoryItemAlreadyExistsException;
 import com.commercecore.inventory.application.InvalidInventoryInputException;
 import com.commercecore.inventory.application.InventoryItemNotFoundException;
 import com.commercecore.inventory.domain.InvalidStockAdjustmentException;
@@ -43,16 +47,22 @@ class InventoryDatabaseIntegrationTests {
     private final InventoryItemRepository inventoryItemRepository;
     private final EntityManager entityManager;
     private final AdjustStockService adjustStockService;
+    private final InitializeInventoryItemService initializeInventoryItemService;
+    private final GetInventoryItemService getInventoryItemService;
 
     @Autowired
     InventoryDatabaseIntegrationTests(JdbcTemplate jdbcTemplate, EntityManagerFactory entityManagerFactory,
                                       InventoryItemRepository inventoryItemRepository, EntityManager entityManager,
-                                      AdjustStockService adjustStockService) {
+                                      AdjustStockService adjustStockService,
+                                      InitializeInventoryItemService initializeInventoryItemService,
+                                      GetInventoryItemService getInventoryItemService) {
         this.jdbcTemplate = jdbcTemplate;
         this.entityManagerFactory = entityManagerFactory;
         this.inventoryItemRepository = inventoryItemRepository;
         this.entityManager = entityManager;
         this.adjustStockService = adjustStockService;
+        this.initializeInventoryItemService = initializeInventoryItemService;
+        this.getInventoryItemService = getInventoryItemService;
     }
 
     @Test
@@ -251,6 +261,40 @@ class InventoryDatabaseIntegrationTests {
             inventoryItemRepository.deleteById(first.getId());
             inventoryItemRepository.deleteById(other.getId());
         }
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidInitializationCommands")
+    void shouldRejectInvalidInitializationCommand(InitializeInventoryItemCommand command) {
+        long countBefore = inventoryItemRepository.count();
+
+        assertThatThrownBy(() -> initializeInventoryItemService.initialize(command))
+                .isInstanceOf(InvalidInventoryInputException.class);
+        assertThat(inventoryItemRepository.count()).isEqualTo(countBefore);
+    }
+
+    static Stream<InitializeInventoryItemCommand> invalidInitializationCommands() {
+        return Stream.of(null, new InitializeInventoryItemCommand(null, 1),
+                new InitializeInventoryItemCommand(UUID.randomUUID(), -1));
+    }
+
+    @Test
+    void shouldRejectInitializationForExistingProductWithSpecificException() {
+        InventoryItem original = persistStockItem(10, 2);
+        try {
+            assertThatThrownBy(() -> initializeInventoryItemService.initialize(
+                    new InitializeInventoryItemCommand(original.getProductId(), 5)))
+                    .isInstanceOf(InventoryItemAlreadyExistsException.class);
+            assertThat(getInventoryItemService.get(original.getProductId()))
+                    .usingRecursiveComparison().isEqualTo(original);
+        } finally {
+            inventoryItemRepository.deleteById(original.getId());
+        }
+    }
+
+    @Test
+    void shouldRejectNullProductIdForInventoryRetrieval() {
+        assertThatThrownBy(() -> getInventoryItemService.get(null)).isInstanceOf(InvalidInventoryInputException.class);
     }
 
     private InventoryItem persistStockItem(int onHand, int reserved) {
