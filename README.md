@@ -20,7 +20,13 @@ reserved stock and rejecting integer overflow. The versioned stock API provides
 and `POST /api/v1/inventory-items/{productId}/adjustments`. Responses include derived
 available quantity; errors use ProblemDetail (400 invalid input, 404 missing item,
 409 existing item or conflicting adjustment). Product UUIDs are not verified with
-Catalog. Reservations and concurrent update protection remain planned. Set
+Catalog. Reservation APIs under `/api/v1/inventory-reservations` support creation,
+GET by reservation ID, and POST `/{reservationId}/release` or `/{reservationId}/commit`.
+Reservations start ACTIVE and may become RELEASED or COMMITTED once. Reserve
+increases reserved stock only; release decreases it without creating stock;
+commit decreases both on-hand and reserved stock equally. Each operation is one
+local transaction. Sequential behavior is tested; concurrent overselling protection
+is not implemented yet. Set
 `INVENTORY_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_inventory`),
 `INVENTORY_DB_USERNAME`, and `INVENTORY_DB_PASSWORD`; credentials have no defaults.
 Hibernate DDL is disabled and Flyway history lives in `public`, following Catalog's

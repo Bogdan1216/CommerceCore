@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.commercecore.inventory.domain.InvalidStockAdjustmentException;
+import com.commercecore.inventory.domain.InvalidStockReservationException;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -63,6 +64,41 @@ public class InventoryItem {
         }
         onHandQuantity = newOnHandQuantity;
         updatedAt = Instant.now();
+    }
+
+    public void reserve(int quantity) {
+        requirePositiveQuantity(quantity);
+        if (quantity > onHandQuantity - reservedQuantity) {
+            throw new InvalidStockReservationException("Insufficient available stock for reservation");
+        }
+        reservedQuantity = Math.addExact(reservedQuantity, quantity);
+        updatedAt = Instant.now();
+    }
+
+    public void release(int quantity) {
+        requireReservedQuantity(quantity);
+        reservedQuantity = Math.subtractExact(reservedQuantity, quantity);
+        updatedAt = Instant.now();
+    }
+
+    public void commitReserved(int quantity) {
+        requireReservedQuantity(quantity);
+        reservedQuantity = Math.subtractExact(reservedQuantity, quantity);
+        onHandQuantity = Math.subtractExact(onHandQuantity, quantity);
+        updatedAt = Instant.now();
+    }
+
+    private void requireReservedQuantity(int quantity) {
+        requirePositiveQuantity(quantity);
+        if (quantity > reservedQuantity) {
+            throw new InvalidStockReservationException("Quantity exceeds currently reserved stock");
+        }
+    }
+
+    private void requirePositiveQuantity(int quantity) {
+        if (quantity <= 0) {
+            throw new InvalidStockReservationException("Reservation quantity must be positive");
+        }
     }
 
     public UUID getId() {
