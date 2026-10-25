@@ -57,6 +57,21 @@ reset, MFA, external/social identity, and edge rate limiting remain deferred.
 `catalog-service` owns products, categories, product names, descriptions,
 metadata, and prices. It must not own physical stock quantities.
 
+Public CRUD routes are `/api/v1/products` and `/api/v1/categories`, including
+UUID subresources; unversioned routes are removed. Their list responses expose
+`items`, zero-based `page`, `size`, `totalElements`, and `totalPages`, with defaults
+0/20 and maximum size 100. Invalid bounds or offsets beyond JPA's integer range
+produce 400 ProblemDetail. Spring Data applies database pagination/counting with
+fixed `name ASC, id ASC` ordering. Product Category filtering remains a query:
+unknown Category UUID yields an empty page. No unrestricted sort input is exposed.
+
+Inventory expected business errors expose service-owned ProblemDetail `code`
+extensions. Checkout's reservation client recognizes only the documented status/code
+pairs, independently of title/detail wording; unknown or unreadable rejections
+remain integration failures. Contracts migrate together under the current
+coordinated-deployment assumption, without a shared error module or legacy fallback.
+See [ADR 0009](decisions/0009-versioned-catalog-and-service-error-contracts.md).
+
 ### Inventory Service
 
 `services/inventory-service` now contains an independent Spring Boot application

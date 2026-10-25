@@ -203,23 +203,23 @@ class ProductHttpIntegrationTests {
     }
 
     @Test
-    void shouldReturnEmptyArrayForEmptyCatalog() throws IOException, InterruptedException {
-        assertEmptyProductArray(getPath("/api/products"));
+    void shouldReturnEmptyPageForEmptyCatalog() throws IOException, InterruptedException {
+        assertEmptyProductPage(getPath("/api/v1/products"));
     }
 
     @Test
-    void shouldReturnEmptyArrayForCategoryWithoutProducts() throws IOException, InterruptedException {
-        assertEmptyProductArray(getPath("/api/products?categoryId=" + createCategory()));
+    void shouldReturnEmptyPageForCategoryWithoutProducts() throws IOException, InterruptedException {
+        assertEmptyProductPage(getPath("/api/v1/products?categoryId=" + createCategory()));
     }
 
     @Test
-    void shouldReturnEmptyArrayForUnknownCategory() throws IOException, InterruptedException {
-        assertEmptyProductArray(getPath("/api/products?categoryId=" + UUID.randomUUID()));
+    void shouldReturnEmptyPageForUnknownCategory() throws IOException, InterruptedException {
+        assertEmptyProductPage(getPath("/api/v1/products?categoryId=" + UUID.randomUUID()));
     }
 
     @Test
     void shouldReturnBadRequestProblemForMalformedCategoryFilter() throws IOException, InterruptedException {
-        assertProblem(getPath("/api/products?categoryId=not-a-uuid"), 400, "Bad Request");
+        assertProblem(getPath("/api/v1/products?categoryId=not-a-uuid"), 400, "Bad Request");
     }
 
     @ParameterizedTest
@@ -242,15 +242,15 @@ class ProductHttpIntegrationTests {
                 ? List.of(album, firstBook, secondBook, guide) : List.of(firstBook, secondBook, guide);
 
         HttpResponse<String> response = getPath(scope.equals("all")
-                ? "/api/products" : "/api/products?categoryId=" + books.getId());
+                ? "/api/v1/products" : "/api/v1/products?categoryId=" + books.getId());
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
-        assertThat(JsonPath.<List<String>>read(response.body(), "$[*].id"))
+        assertThat(JsonPath.<List<String>>read(response.body(), "$.items[*].id"))
                 .containsExactlyElementsOf(expected.stream().map(product -> product.getId().toString()).toList());
         for (int index = 0; index < expected.size(); index++) {
             Product product = expected.get(index);
-            String path = "$[" + index + "]";
+            String path = "$.items[" + index + "]";
             assertThat(JsonPath.<String>read(response.body(), path + ".categoryId"))
                     .isEqualTo(product.getCategory().getId().toString());
             assertThat(JsonPath.<String>read(response.body(), path + ".sku")).isEqualTo(product.getSku());
@@ -420,7 +420,7 @@ class ProductHttpIntegrationTests {
 
     private HttpResponse<String> delete(String id) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:" + port + "/api/products/" + id))
+                .uri(URI.create("http://localhost:" + port + "/api/v1/products/" + id))
                 .timeout(Duration.ofSeconds(10))
                 .DELETE()
                 .build();
@@ -445,7 +445,7 @@ class ProductHttpIntegrationTests {
 
     private HttpResponse<String> put(String id, String body) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:" + port + "/api/products/" + id))
+                .uri(URI.create("http://localhost:" + port + "/api/v1/products/" + id))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .PUT(HttpRequest.BodyPublishers.ofString(body))
@@ -455,13 +455,15 @@ class ProductHttpIntegrationTests {
         }
     }
 
-    private void assertEmptyProductArray(HttpResponse<String> response) {
+    private void assertEmptyProductPage(HttpResponse<String> response) {
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(JsonPath.<List<Object>>read(response.body(), "$")).isEmpty();
+        assertThat(JsonPath.<List<Object>>read(response.body(), "$.items")).isEmpty();
+        assertThat(JsonPath.<Integer>read(response.body(), "$.totalElements")).isZero();
+        assertThat(JsonPath.<Integer>read(response.body(), "$.totalPages")).isZero();
     }
 
     private HttpResponse<String> get(String id) throws IOException, InterruptedException {
-        return getPath("/api/products/" + id);
+        return getPath("/api/v1/products/" + id);
     }
 
     private HttpResponse<String> getPath(String path) throws IOException, InterruptedException {
@@ -491,7 +493,7 @@ class ProductHttpIntegrationTests {
 
     private HttpResponse<String> post(String body) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:" + port + "/api/products"))
+                .uri(URI.create("http://localhost:" + port + "/api/v1/products"))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))

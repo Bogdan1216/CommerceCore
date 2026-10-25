@@ -1,6 +1,5 @@
 package com.commercecore.catalog.api;
 
-import java.util.List;
 import java.util.UUID;
 
 import com.commercecore.catalog.application.CreateProductCommand;
@@ -26,7 +25,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/products")
+@RequestMapping("/api/v1/products")
 public class ProductController {
 
     private final CreateProductService createProductService;
@@ -46,10 +45,10 @@ public class ProductController {
     }
 
     @GetMapping
-    public List<ProductResponse> list(@RequestParam(name = "categoryId", required = false) UUID categoryId) {
-        return listProductsService.list(categoryId).stream()
-                .map(this::toResponse)
-                .toList();
+    public CatalogPageResponse<ProductResponse> list(@RequestParam(name = "categoryId", required = false) UUID categoryId,
+                                                    @RequestParam(defaultValue = "0") int page,
+                                                    @RequestParam(defaultValue = "20") int size) {
+        return CatalogPageResponse.from(listProductsService.list(categoryId, page, size).map(this::toResponse));
     }
 
     @GetMapping("/{id}")

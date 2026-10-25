@@ -325,6 +325,16 @@ class InventoryReservationIntegrationTests {
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
         assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(status);
         assertThat(JsonPath.<String>read(response.body(), "$.title")).isEqualTo(title);
+        String code = switch (title) {
+            case "Invalid reservation state" -> "INVALID_RESERVATION_STATE";
+            case "Invalid stock reservation" -> "INVALID_STOCK_RESERVATION";
+            case "Reservation not found" -> "RESERVATION_NOT_FOUND";
+            case "Invalid inventory input" -> "INVALID_INVENTORY_INPUT";
+            default -> null;
+        };
+        if (code != null) {
+            assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo(code);
+        }
         assertThat(response.body()).doesNotContain("stackTrace", "org.hibernate", "SQLException", "inventory_reservations");
     }
 

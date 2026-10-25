@@ -143,10 +143,15 @@ and need no database or Docker. Separate Testcontainers tests require Docker and
 verify Flyway migrations, persistence, quantity constraints, and disabled Hibernate DDL.
 
 Catalog contains application bootstrap, Actuator health checking at
-`/actuator/health`, PostgreSQL/JPA persistence configuration, and HTTP smoke tests.
-Flyway is now Catalog's schema migration mechanism. V1 creates an empty `catalog`
-schema; no domain tables, entities, or business functionality exist yet. No frontend
-application or provisioned infrastructure is implemented.
+`/actuator/health`, PostgreSQL/JPA persistence, and Category/Product CRUD under
+`/api/v1/categories` and `/api/v1/products`. The old `/api/categories` and
+`/api/products` routes are removed; Checkout uses the versioned Product route.
+List APIs return `{items, page, size, totalElements, totalPages}` with zero-based
+`page=0`, default `size=20`, and maximum size 100. Negative pages, sizes outside
+1–100, and offsets above 2147483647 return 400 ProblemDetail. Ordering is fixed:
+name ascending, then UUID ascending. Product listing retains optional `categoryId`;
+unknown or empty Categories return an empty page, not 404. Pagination/counting
+execute through Spring Data in PostgreSQL, not by slicing complete Java lists.
 
 Running Catalog requires an existing PostgreSQL database. Set `CATALOG_DB_URL`
 (default: `jdbc:postgresql://localhost:5432/commercecore_catalog`),
@@ -154,13 +159,12 @@ Running Catalog requires an existing PostgreSQL database. Set `CATALOG_DB_URL`
 Credentials have no defaults. Hibernate automatic DDL is disabled (`none`), and
 Open EntityManager in View is disabled. The HTTP smoke tests exclude datasource
 auto-configuration; they do not test PostgreSQL connectivity, JPA persistence, or
-migrations. `CatalogDatabaseIntegrationTests` separately tests persistence
-infrastructure against real PostgreSQL (`postgres:17-alpine`) using Testcontainers
-and Spring Boot service connections. It executes Flyway V1 and verifies the
-`catalog` schema and successful version 1 in `public.flyway_schema_history`.
+migrations. PostgreSQL (`postgres:17-alpine`) Testcontainers tests verify Flyway,
+persistence, application behavior, and HTTP contracts, including pagination.
+V1 creates the `catalog` schema, V2 Categories, and V3 Products, with migration
+history in `public.flyway_schema_history`.
 Docker is required for the database integration test suite; missing Docker fails
-the build rather than skipping the test. Execution has not yet been verified in
-the current development environment, where Docker is unavailable.
+the build rather than skipping the test.
 
 Migrations live in `services/catalog-service/src/main/resources/db/migration/`
 and run in version order using the application datasource. Flyway records history
@@ -168,8 +172,15 @@ in `public`; V1 creates the `catalog` schema used by Hibernate. The configured
 database user needs permission to create that schema and maintain Flyway history.
 Committed/applied migrations are immutable: future changes require new migration
 files, never edits to existing migrations. Hibernate must match mapped entities
-to the migrated schema, not evolve it; DDL remains `none` while no entities exist,
-with mapping validation to be enabled when entities are introduced.
+to the migrated schema, not evolve it; DDL remains `none` and real PostgreSQL tests
+verify the mappings.
+
+Inventory business ProblemDetails include stable service-owned `code` values.
+Checkout interprets reservation rejection using status/code, never human-readable
+title/detail. Unknown, missing, inconsistent, or malformed codes fail closed as
+integration/unavailable errors. Catalog/Inventory/Checkout contract changes assume
+coordinated deployment; there is no legacy-route or title-based fallback. See
+[ADR 0009](docs/decisions/0009-versioned-catalog-and-service-error-contracts.md).
 
 Checkout initiation is available through `POST /api/v1/checkouts` with an
 `Idempotency-Key` header and only `cartId` in the body. Cart supplies quantities;
