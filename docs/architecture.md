@@ -3,8 +3,8 @@
 ## Current state and scope
 
 CommerceCore contains a Java 21 / Spring Boot 4.1.1 Maven reactor with Catalog,
-Inventory, and Cart services. Each service owns PostgreSQL/JPA persistence and
-Flyway migrations, with real PostgreSQL Testcontainers integration tests and
+Inventory, Cart, and Order services. Each service owns PostgreSQL/JPA persistence
+and Flyway migrations, with real PostgreSQL Testcontainers integration tests and
 Docker-free HTTP bootstrap tests. Checkout, frontend, and provisioned runtime
 infrastructure remain future work. The sections below distinguish implemented
 capabilities from planned architecture and constraints.
@@ -109,6 +109,48 @@ Catalog prices and coordinate Inventory through explicit service contracts.
 `order-service` owns order creation, state, lifecycle, history, and commercial
 snapshots needed to preserve historical order data. An existing order's recorded
 product name or price must not change when Catalog changes later.
+
+`services/order-service` implements an internal transactional create-order use
+case, aggregate retrieval, and cancellation. There is deliberately no public
+POST `/api/v1/orders` route: future trusted checkout orchestration must retrieve
+authoritative backend Catalog data before invoking `CreateOrderService`.
+Frontend-submitted prices are not an authoritative creation contract. There are
+currently no calls to Catalog, Cart, Inventory, or Payment and no checkout flow.
+
+Flyway V1 creates `orders`; V2 creates `orders.orders` and `orders.order_items`.
+The order stores UUID, CREATED/CANCELLED status, currency, and timestamps. Each
+owned item snapshots product UUID/name (up to 180 characters), unit price, positive
+quantity, and creation timestamp. Items cannot be edited through domain methods;
+JPA columns are non-updatable. UNIQUE(order_id, product_id) rejects duplicate
+products, and a local FK uses ON DELETE CASCADE. No cross-service FK or extra
+index is needed; the unique index supports aggregate item lookup.
+
+One uppercase three-letter currency applies to every line. BigDecimal prices
+must fit NUMERIC(19,4) exactly; values requiring rounding or exceeding its range
+are rejected before persistence. Adding/removing trailing zeroes does not change
+the value. Line total is unitPrice * quantity; order total sums line totals.
+Those calculations belong to the snapshot model and are reused by API mapping.
+No totals, prices from Cart, or speculative Catalog fields are persisted.
+
+The only transition is CREATED -> CANCELLED. Cancellation changes order status
+and updatedAt only; snapshot values and createdAt remain unchanged. A cancelled
+order is terminal. Cancellation locks the Order row before checking its state
+and uses the explicit aggregate fetch query for its response in the same local
+transaction. Two competing cancellations cannot both succeed. There is no
+payment, refund, inventory release, retry, or distributed side effect.
+
+GET `/api/v1/orders/{orderId}` and POST `/{orderId}/cancel` return explicit
+OrderResponse DTOs with snapshots and derived totals, excluding internal item
+IDs. Missing orders return 404 ProblemDetail; invalid identifiers/input return
+400; invalid cancellation state returns 409. GET runs read-only with one explicit
+left fetch join, leaving the collection lazy by default. Items are returned by
+createdAt, then canonical UUID order, consistent with Cart. Hibernate DDL and
+Open EntityManager in View remain disabled. PostgreSQL Testcontainers verify
+migrations, constraints, exact money, snapshot persistence, cancellation, query
+count, competing cancellations, and absence of public creation. Smoke tests
+remain Docker-free. Authentication/ownership and distributed checkout integration
+remain future work; the internal creation contract itself is not an authorization
+mechanism and must only be invoked by a trusted backend caller.
 
 ### Payment Service
 

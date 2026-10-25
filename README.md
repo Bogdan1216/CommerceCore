@@ -6,10 +6,29 @@ for demonstrating professional Java and Spring backend engineering.
 ## Currently implemented
 
 - Root Maven parent/aggregator (`pom` packaging) with `catalog-service`,
-  `inventory-service`, and `cart-service` Spring Boot modules.
+  `inventory-service`, `cart-service`, and `order-service` Spring Boot modules.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
+
+Order owns durable commercial snapshots in its own PostgreSQL database. Internal
+`CreateOrderService` accepts trusted backend snapshots of product UUID/name,
+BigDecimal unit price, and quantity, with one order currency. Line/order totals
+are derived without rounding or redundant total columns. Prices must fit
+`NUMERIC(19,4)` exactly. Public creation (`POST /api/v1/orders`) is intentionally
+absent: future checkout must obtain authoritative Catalog pricing rather than
+trust frontend prices. No Catalog, Cart, Inventory, or Payment calls exist yet.
+
+`GET /api/v1/orders/{orderId}` returns the snapshot and totals; POST to
+`/{orderId}/cancel` returns the cancelled order. The lifecycle is only
+CREATED -> CANCELLED; a repeated cancellation returns 409 ProblemDetail.
+Cancellation uses a transactional Order row lock; GET fetches items explicitly
+without write locks or N+1 queries. Set `ORDER_DB_URL` (default:
+`jdbc:postgresql://localhost:5432/commercecore_order`), `ORDER_DB_USERNAME`, and
+`ORDER_DB_PASSWORD`; credentials have no defaults. Flyway owns the `orders`
+schema, with history in `public`; Hibernate DDL and Open EntityManager in View
+are disabled. PostgreSQL Testcontainers verify persistence, money, lifecycle,
+HTTP contracts, and competing cancellations. Bootstrap smoke tests need no Docker.
 
 Cart owns temporary shopping state in its own PostgreSQL database. Its versioned
 API supports creating/retrieving a cart and adding, replacing quantity, or removing
@@ -100,7 +119,7 @@ Unix/macOS/Linux:
 ```
 
 `validate` checks the reactor configuration; `verify` builds the parent and
-Catalog, Inventory, and Cart modules and runs their tests.
+Catalog, Inventory, Cart, and Order modules and runs their tests.
 
 ## Planned
 
