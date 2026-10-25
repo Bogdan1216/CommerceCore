@@ -10,6 +10,12 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.sql.Connection;
+import javax.sql.DataSource;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 
 import com.commercecore.order.application.CreateOrderCommand;
 import com.commercecore.order.application.CreateOrderItemCommand;
@@ -34,7 +40,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 @Testcontainers
 @Timeout(60)
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 class InternalOrderIntegrationTests {
     @Container
     @ServiceConnection
@@ -44,17 +51,21 @@ class InternalOrderIntegrationTests {
     private final JdbcTemplate jdbc;
     private final GetOrderService reader;
     private final EnsureOrderService service;
+    private final DataSource dataSource;
+    private final Statistics statistics;
     private UUID orderId;
     private UUID checkoutId;
     private UUID productId;
 
     @Autowired
     InternalOrderIntegrationTests(@LocalServerPort int port, JdbcTemplate jdbc, GetOrderService reader,
-            EnsureOrderService service) {
+            EnsureOrderService service, DataSource dataSource, EntityManagerFactory entityManagerFactory) {
         this.port = port;
         this.jdbc = jdbc;
         this.reader = reader;
         this.service = service;
+        this.dataSource = dataSource;
+        this.statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
     }
 
     @BeforeEach
@@ -120,6 +131,81 @@ class InternalOrderIntegrationTests {
                 {"checkoutId":"%s","currency":"%s","items":[
                     {"productId":"%s","productName":"%s","unitPrice":%s,"quantity":%d}]}
                 """.formatted(checkout, currency, productId, name, price, quantity);
+    }
+
+    @Test
+    void shouldMarkPaidIdempotentlyAndRejectCancellation() {
+        put(body(checkoutId, "RON", "Catalog snapshot", "1.2345", 3));
+        assertThat(markPaid(checkoutId).statusCode()).isEqualTo(204);
+        Order paid = reader.get(orderId);
+        assertThat(markPaid(checkoutId).statusCode()).isEqualTo(204);
+        assertThat(reader.get(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.PAID);
+        assertThat(reader.get(orderId).getUpdatedAt()).isEqualTo(paid.getUpdatedAt());
+        assertThat(http("POST", "/api/v1/orders/" + orderId + "/cancel", null).statusCode()).isEqualTo(409);
+        assertThat(http("GET", "/api/v1/orders/" + orderId, null).body()).contains("\"status\":\"PAID\"");
+    }
+
+    @Test
+    void shouldRejectCancelledOrderAndWrongCheckoutPayment() {
+        put(body(checkoutId, "RON", "Catalog snapshot", "1.2345", 3));
+        assertThat(markPaid(UUID.randomUUID()).statusCode()).isEqualTo(409);
+        assertThat(http("POST", "/api/v1/orders/" + orderId + "/cancel", null).statusCode()).isEqualTo(200);
+        assertThat(markPaid(checkoutId).statusCode()).isEqualTo(409);
+        assertThat(reader.get(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void shouldMarkPaidOnceUnderConcurrentRequests() throws Exception {
+        put(body(checkoutId, "RON", "Catalog snapshot", "1.2345", 3));
+        statistics.clear();
+        try (Connection lock = dataSource.getConnection();
+                var statement = lock.prepareStatement("SELECT id FROM orders.orders WHERE id = ? FOR UPDATE")) {
+            lock.setAutoCommit(false);
+            statement.setObject(1, orderId);
+            statement.executeQuery().close();
+            CompletableFuture<HttpResponse<String>> first = CompletableFuture.supplyAsync(() -> markPaid(checkoutId));
+            CompletableFuture<HttpResponse<String>> second = CompletableFuture.supplyAsync(() -> markPaid(checkoutId));
+            awaitBlockedRequests();
+            lock.commit();
+            assertThat(first.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+            assertThat(second.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+        }
+        assertThat(statistics.getEntityUpdateCount()).as("the paid transition must write exactly once").isEqualTo(1);
+        assertThat(reader.get(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.PAID);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM orders.orders", Long.class)).isEqualTo(1);
+    }
+
+    private HttpResponse<String> markPaid(UUID checkout) {
+        return http("PUT", "/internal/v1/orders/" + orderId + "/paid", "{\"checkoutId\":\"" + checkout + "\"}");
+    }
+
+    private void awaitBlockedRequests() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        int blocked = 0;
+        while (System.nanoTime() < deadline) {
+            blocked = jdbc.queryForObject("""
+                    SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+                        AND state = 'active' AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()
+                    """, Integer.class);
+            if (blocked >= 2) break;
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
+        assertThat(blocked).as("both paid requests must be contending in PostgreSQL").isGreaterThanOrEqualTo(2);
+    }
+
+    private HttpResponse<String> http(String method, String path, String body) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                    .timeout(Duration.ofSeconds(20)).header("Content-Type", "application/json")
+                    .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (java.io.IOException exception) {
+            throw new java.io.UncheckedIOException(exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(exception);
+        }
     }
 
     private HttpResponse<String> put(String body) {

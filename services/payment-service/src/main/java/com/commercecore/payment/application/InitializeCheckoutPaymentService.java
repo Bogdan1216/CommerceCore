@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.commercecore.payment.application.stripe.CreateStripePaymentIntentService;
 import com.commercecore.payment.application.stripe.StripePaymentIntentResult;
 import com.commercecore.payment.infrastructure.persistence.PaymentAttempt;
+import com.commercecore.payment.domain.PaymentStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,7 +41,8 @@ public class InitializeCheckoutPaymentService {
                 && !attempt.getCreatedAt().isAfter(Instant.now().minus(Duration.ofHours(24)))) {
             throw new PaymentReconciliationRequiredException();
         }
-        StripePaymentIntentResult intent = intents.create(paymentId);
+        StripePaymentIntentResult intent = attempt.getStatus() == PaymentStatus.SUCCEEDED
+                ? intents.retrieveSucceeded(paymentId) : intents.create(paymentId);
         return new Result(reader.get(paymentId), intent);
     }
 }

@@ -41,6 +41,19 @@ public class CreateStripePaymentIntentService {
                     amountConverter.toMinorUnits(attempt.getAmount(), attempt.getCurrency()),
                     attempt.getCurrency().toLowerCase(Locale.ROOT), "commercecore-payment-attempt-" + attempt.getId()));
         }
+        return attachAndReturn(paymentId, intent);
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    public StripePaymentIntentResult retrieveSucceeded(UUID paymentId) {
+        PaymentAttempt attempt = getService.get(paymentId);
+        if (attempt.getStatus() != PaymentStatus.SUCCEEDED || attempt.getStripePaymentIntentId() == null) {
+            throw new InvalidPaymentStateException("A succeeded attempt with an existing intent is required");
+        }
+        return attachAndReturn(paymentId, gateway.retrieve(attempt.getStripePaymentIntentId()));
+    }
+
+    private StripePaymentIntentResult attachAndReturn(UUID paymentId, StripeIntent intent) {
         if (intent == null || intent.clientSecret() == null || intent.clientSecret().isBlank()) {
             throw new StripeIntegrityException();
         }

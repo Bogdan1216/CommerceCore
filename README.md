@@ -7,7 +7,7 @@ for demonstrating professional Java and Spring backend engineering.
 
 - Root Maven parent/aggregator (`pom` packaging) with `catalog-service`,
   `inventory-service`, `cart-service`, `order-service`, and `payment-service`
-  Spring Boot modules, plus `checkout-service` for checkout initiation.
+  Spring Boot modules, plus `checkout-service` for initiation and payment fulfillment.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
@@ -30,7 +30,11 @@ never persisted or logged. Stripe calls occur outside database transactions.
 `POST /api/v1/payments/stripe/webhook` verifies the raw body with Stripe's SDK,
 reconciles identity/metadata/amount/currency, and handles succeeded/payment_failed
 events. Payment state and a processed-event ID are committed atomically under a
-row lock; duplicate deliveries receive 200 without another mutation. Only verified
+row lock; duplicate deliveries receive 200 without another mutation. Checkout-linked
+success also writes a deterministic PaymentSucceeded outbox event in that same
+transaction. A leased PostgreSQL dispatcher delivers it to Checkout over HTTP
+outside the webhook transaction, with bounded retries and safe diagnostics.
+Only verified
 webhooks establish provider success. A payment_failed event terminates that attempt;
 a payment retry requires a new PaymentAttempt. Set `STRIPE_SECRET_KEY` and
 `STRIPE_WEBHOOK_SECRET` only in the process environment when invoking Stripe
@@ -52,12 +56,14 @@ Order owns durable commercial snapshots in its own PostgreSQL database. Internal
 BigDecimal unit price, and quantity, with one order currency. Line/order totals
 are derived without rounding or redundant total columns. Prices must fit
 `NUMERIC(19,4)` exactly. Public creation (`POST /api/v1/orders`) is intentionally
-absent: future checkout must obtain authoritative Catalog pricing rather than
-trust frontend prices. No Catalog, Cart, Inventory, or Payment calls exist yet.
+absent: Checkout obtains authoritative Catalog pricing rather than trusting
+frontend prices. Order itself makes no calls to the other services.
 
 `GET /api/v1/orders/{orderId}` returns the snapshot and totals; POST to
 `/{orderId}/cancel` returns the cancelled order. The lifecycle is only
-CREATED -> CANCELLED; a repeated cancellation returns 409 ProblemDetail.
+CREATED -> CANCELLED or CREATED -> PAID; a paid order cannot be cancelled.
+A repeated cancellation returns 409 ProblemDetail. The internal paid operation
+is an idempotent acknowledgement for the associated Checkout.
 Cancellation uses a transactional Order row lock; GET fetches items explicitly
 without write locks or N+1 queries. Set `ORDER_DB_URL` (default:
 `jdbc:postgresql://localhost:5432/commercecore_order`), `ORDER_DB_USERNAME`, and
@@ -73,9 +79,10 @@ POST item and PUT quantity both return the updated cart with 200, while removal
 returns 204. Items contain only product UUID and positive quantity, ordered by
 creation time then UUID. Cart does not call Catalog or Inventory, verify product
 existence/stock, store prices, or calculate totals. Catalog remains authoritative
-for products/prices and Inventory for stock. Checkout/order integration and Cart
-concurrency hardening remain future work; concurrent edits can currently lose
-updates or conflict with the unique product-per-cart constraint.
+for products/prices and Inventory for stock. Checkout-aware consumption subtracts
+only purchased quantities and records its immutable checkout identity atomically.
+Newer excess quantities and unrelated products remain; missing/insufficient lines
+conflict rather than being discarded. Cart mutations serialize on their parent row.
 
 Set `CART_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_cart`),
 `CART_DB_USERNAME`, and `CART_DB_PASSWORD`; credentials have no defaults. Flyway
@@ -144,16 +151,29 @@ immutable plan and reservation/order/payment UUIDs before remote effects. Intern
 Inventory, Order and Payment PUT contracts reuse those identities on retries;
 Stripe retains its PaymentAttempt-based idempotency key. GET
 `/api/v1/checkouts/{checkoutId}` reads durable status without a client secret.
-Successful initiation stops at `PAYMENT_PENDING`, not payment completion.
-Verified Stripe webhooks remain authoritative for payment success.
+Initiation records `PAYMENT_PENDING` before remote payment initialization can
+produce success. Verified Stripe success drives reliable fulfillment through
+`PAYMENT_CONFIRMED -> INVENTORY_COMMITTED -> ORDER_PAID -> COMPLETED`.
+Inventory commit, Order paid and Cart consumption are idempotent. Completion
+uses at-least-once notification plus idempotent business effects, not exactly-once
+distributed delivery. No client secret is involved in fulfillment.
 
 Remote timeouts preserve resumable state. Definitive stock rejection compensates
-reservations; failed compensation leaves `COMPENSATION_REQUIRED` for future
-recovery handling. There is no distributed transaction, Saga framework, Kafka or
-outbox. Inventory commit, Cart clearing and fulfillment are not implemented.
+reservations before payment; failed compensation leaves `COMPENSATION_REQUIRED`.
+After payment success, temporary fulfillment failures resume forward; deterministic
+conflicts become `FULFILLMENT_REQUIRED`. Payment never rolls back and stock is not
+released as generic compensation. There is no distributed transaction, Saga framework
+or Kafka. Cart consumption deliberately replaces blind Cart clearing. Refunds and
+manual recovery tooling remain unimplemented.
 Internal endpoints have no authentication yet and must not be exposed to untrusted
 callers. See [ADR 0006](docs/decisions/0006-checkout-initiation.md) for contracts,
-configuration, concurrency and recovery limits.
+configuration, concurrency and recovery limits, and
+[ADR 0007](docs/decisions/0007-reliable-payment-success-fulfillment.md) for the outbox
+and fulfillment protocol. Runtime delivery is enabled by
+`PAYMENT_OUTBOX_DISPATCH_ENABLED` (default true), uses `CHECKOUT_SERVICE_URL`
+(default localhost:8085), and polls every `PAYMENT_OUTBOX_POLL_DELAY_MS` (default
+5000). Normal tests explicitly disable the scheduler and never call Stripe or
+running services; the manual Stripe sandbox harness remains separate.
 
 The root build requires JDK 21. The Maven Wrapper downloads and uses Maven
 3.10.0; a global Maven installation is not required.

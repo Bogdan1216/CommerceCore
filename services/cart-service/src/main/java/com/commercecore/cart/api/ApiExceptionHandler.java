@@ -4,6 +4,7 @@ import com.commercecore.cart.application.CartNotFoundException;
 import com.commercecore.cart.application.InvalidCartInputException;
 import com.commercecore.cart.domain.CartItemNotFoundException;
 import com.commercecore.cart.domain.InvalidCartQuantityException;
+import com.commercecore.cart.domain.CartConsumptionConflictException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -17,6 +18,14 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(CartConsumptionConflictException.class)
+    public ProblemDetail handleConsumptionConflict() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Purchased quantities cannot be reconciled with this cart consumption.");
+        problem.setTitle("Cart consumption conflict");
+        return problem;
+    }
 
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,

@@ -88,6 +88,14 @@ public class Order {
         updatedAt = Instant.now();
     }
 
+    public void markPaid() {
+        if (status != OrderStatus.CREATED) {
+            throw new InvalidOrderStateException("Only a created order can become paid");
+        }
+        status = OrderStatus.PAID;
+        updatedAt = Instant.now();
+    }
+
     public BigDecimal getTotalAmount() {
         return items.stream().map(OrderItem::getLineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
     }

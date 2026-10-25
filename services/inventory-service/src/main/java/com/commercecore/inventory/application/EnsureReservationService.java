@@ -72,6 +72,28 @@ public class EnsureReservationService {
         reservations.saveAndFlush(reservation);
     }
 
+    @Transactional
+    public InventoryReservation commit(UUID reservationId, ReserveStockCommand expected) {
+        if (reservationId == null || expected == null || expected.productId() == null || expected.quantity() <= 0) {
+            throw new InvalidInventoryInputException("Reservation ID and expected product/quantity are required");
+        }
+        lockIdentity(reservationId);
+        InventoryReservation reservation = reservations.findByIdForUpdate(reservationId)
+                .orElseThrow(() -> new ReservationNotFoundException(reservationId));
+        if (!reservation.getProductId().equals(expected.productId())
+                || reservation.getQuantity() != expected.quantity()) {
+            throw new ReservationIdentityConflictException();
+        }
+        if (reservation.getStatus() == ReservationStatus.COMMITTED) {
+            return reservation;
+        }
+        InventoryItem item = items.findByProductIdForUpdate(reservation.getProductId())
+                .orElseThrow(() -> new InventoryItemNotFoundException(reservation.getProductId()));
+        reservation.commit();
+        item.commitReserved(reservation.getQuantity());
+        return reservations.saveAndFlush(reservation);
+    }
+
     private void lockIdentity(UUID reservationId) {
         // An absent reservation cannot be row-locked. This transaction-only identity lock also fences cancellation.
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))",

@@ -82,7 +82,7 @@ class CartDatabaseIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL ");
         assertThat(jdbcTemplate.queryForList("""
                 SELECT version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank
-                """, String.class)).containsExactly("1", "2");
+                """, String.class)).containsExactly("1", "2", "3");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('cart.carts')::text", String.class))
                 .isEqualTo("cart.carts");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('cart.cart_items')::text", String.class))

@@ -5,6 +5,7 @@ import java.util.UUID;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.commercecore.checkout.application.CheckoutUnavailableException;
 import com.commercecore.checkout.application.InsufficientStockException;
+import com.commercecore.checkout.application.FulfillmentIntegrityException;
 import com.commercecore.checkout.domain.CheckoutLine;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ProblemDetail;
@@ -58,6 +59,27 @@ public class InventoryClient {
                     .retrieve().toBodilessEntity();
         } catch (RestClientException exception) {
             throw new CheckoutUnavailableException("Inventory compensation could not be completed", exception);
+        }
+    }
+
+    public void commitReservation(CheckoutLine line) {
+        try {
+            Reservation reservation = client.put()
+                    .uri("/internal/v1/inventory-reservations/{id}/commit", line.reservationId())
+                    .body(new Request(line.productId(), line.quantity())).retrieve().body(Reservation.class);
+            if (reservation == null || !line.reservationId().equals(reservation.id())
+                    || !line.productId().equals(reservation.productId()) || line.quantity() != reservation.quantity()
+                    || !"COMMITTED".equals(reservation.status())) {
+                throw new FulfillmentIntegrityException("Inventory commit identity could not be reconciled");
+            }
+        } catch (RestClientResponseException exception) {
+            int status = exception.getStatusCode().value();
+            if (status >= 400 && status < 500 && status != 408 && status != 429) {
+                throw new FulfillmentIntegrityException("Inventory rejected a paid checkout reservation", exception);
+            }
+            throw new CheckoutUnavailableException("Inventory commit could not be completed", exception);
+        } catch (RestClientException exception) {
+            throw new CheckoutUnavailableException("Inventory commit could not be reached", exception);
         }
     }
 }

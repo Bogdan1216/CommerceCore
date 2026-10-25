@@ -70,14 +70,19 @@ public class InitiateCheckoutService {
             orders.ensure(session);
             session = store.markOrderCreated(session.id());
         }
-        PaymentClient.Result payment = payments.initialize(session);
         if (session.status() == CheckoutStatus.ORDER_CREATED) {
+            // Publish the durable payment-waiting state before success can arrive via the outbox.
             session = store.markPaymentPending(session.id());
         }
+        PaymentClient.Result payment = payments.initialize(session);
         return new Result(session, payment, replay);
     }
 
     private void requireResumable(CheckoutSession session) {
+        if (session.status().progress() > CheckoutStatus.PAYMENT_PENDING.progress()
+                || session.status() == CheckoutStatus.FULFILLMENT_REQUIRED) {
+            throw new CheckoutConflictException("Payment is confirmed; retrieve the checkout status instead");
+        }
         if (session.status() == CheckoutStatus.COMPENSATION_REQUIRED) {
             throw new CheckoutUnavailableException("Checkout requires inventory compensation recovery");
         }

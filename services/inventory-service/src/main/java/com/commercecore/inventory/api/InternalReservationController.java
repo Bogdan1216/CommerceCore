@@ -36,4 +36,12 @@ public class InternalReservationController {
     public void release(@PathVariable UUID reservationId) {
         service.release(reservationId);
     }
+
+    @PutMapping("/{reservationId}/commit")
+    public ReservationResponse commit(@PathVariable UUID reservationId, @Valid @RequestBody ReserveStockRequest request) {
+        InventoryReservation reservation = service.commit(reservationId,
+                new ReserveStockCommand(request.productId(), request.quantity()));
+        return new ReservationResponse(reservation.getId(), reservation.getProductId(), reservation.getQuantity(),
+                reservation.getStatus(), reservation.getCreatedAt(), reservation.getUpdatedAt());
+    }
 }

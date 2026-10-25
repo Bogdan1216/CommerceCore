@@ -6,6 +6,8 @@ import java.util.UUID;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.commercecore.checkout.application.CheckoutConflictException;
 import com.commercecore.checkout.application.CheckoutUnavailableException;
+import com.commercecore.checkout.application.FulfillmentIntegrityException;
+import com.commercecore.checkout.domain.CheckoutSession;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -37,6 +39,23 @@ public class CartClient {
             throw new CheckoutUnavailableException("Cart is unavailable", exception);
         } catch (RestClientException exception) {
             throw new CheckoutUnavailableException("Cart could not be reached", exception);
+        }
+    }
+
+    public void consumeCheckout(CheckoutSession session) {
+        List<Item> purchased = session.lines().stream()
+                .map(line -> new Item(line.productId(), line.quantity())).toList();
+        try {
+            client.put().uri("/internal/v1/carts/{cartId}/consumptions/{checkoutId}", session.cartId(), session.id())
+                    .body(purchased).retrieve().toBodilessEntity();
+        } catch (RestClientResponseException exception) {
+            int status = exception.getStatusCode().value();
+            if (status >= 400 && status < 500 && status != 408 && status != 429) {
+                throw new FulfillmentIntegrityException("Purchased quantities cannot be reconciled with the cart", exception);
+            }
+            throw new CheckoutUnavailableException("Cart consumption acknowledgement is unavailable", exception);
+        } catch (RestClientException exception) {
+            throw new CheckoutUnavailableException("Cart consumption could not be reached", exception);
         }
     }
 }

@@ -8,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 
 import com.commercecore.payment.application.EnsurePaymentAttemptService;
+import com.commercecore.payment.infrastructure.persistence.PaymentOutboxStore;
 
 import com.commercecore.payment.infrastructure.persistence.PaymentAttemptRepository;
 import com.commercecore.payment.infrastructure.persistence.StripeWebhookEventRepository;
@@ -21,7 +22,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 // HTTP bootstrap only; persistence is verified separately against PostgreSQL.
-@MockitoBean(types = {PaymentAttemptRepository.class, StripeWebhookEventRepository.class, EnsurePaymentAttemptService.class})
+@MockitoBean(types = {PaymentAttemptRepository.class, StripeWebhookEventRepository.class,
+        EnsurePaymentAttemptService.class, PaymentOutboxStore.class})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
 class PaymentServiceApplicationTests {

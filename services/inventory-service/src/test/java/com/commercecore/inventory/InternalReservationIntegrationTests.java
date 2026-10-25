@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+import java.sql.Connection;
+import javax.sql.DataSource;
 
 import com.commercecore.inventory.application.CommitReservationService;
 import com.commercecore.inventory.application.EnsureReservationService;
@@ -52,12 +55,13 @@ class InternalReservationIntegrationTests {
     private final EnsureReservationService service;
     private final ReleaseReservationService publicRelease;
     private final CommitReservationService commit;
+    private final DataSource dataSource;
     private UUID product;
 
     @Autowired
     InternalReservationIntegrationTests(@LocalServerPort int port, JdbcTemplate jdbc, InventoryItemRepository items,
             InventoryReservationRepository reservations, EnsureReservationService service,
-            ReleaseReservationService publicRelease, CommitReservationService commit) {
+            ReleaseReservationService publicRelease, CommitReservationService commit, DataSource dataSource) {
         this.port = port;
         this.jdbc = jdbc;
         this.items = items;
@@ -65,6 +69,7 @@ class InternalReservationIntegrationTests {
         this.service = service;
         this.publicRelease = publicRelease;
         this.commit = commit;
+        this.dataSource = dataSource;
     }
 
     @BeforeEach
@@ -168,6 +173,79 @@ class InternalReservationIntegrationTests {
     private HttpResponse<String> put(UUID id, UUID productId, int quantity) {
         return request("/internal/v1/inventory-reservations/" + id,
                 "{\"productId\":\"" + productId + "\",\"quantity\":" + quantity + "}");
+    }
+
+    @Test
+    void shouldCommitOnceAndReplayWithoutChangingPublicCommitSemantics() {
+        UUID id = UUID.randomUUID();
+        put(id, product, 4);
+        assertThat(commitRequest(id, product, 4).statusCode()).isEqualTo(200);
+        assertThat(commitRequest(id, product, 4).statusCode()).isEqualTo(200);
+        assertThat(items.findByProductId(product).orElseThrow().getOnHandQuantity()).isEqualTo(6);
+        assertThat(items.findByProductId(product).orElseThrow().getReservedQuantity()).isZero();
+        assertThat(reservations.findById(id).orElseThrow().getStatus()).isEqualTo(ReservationStatus.COMMITTED);
+        assertThatThrownBy(() -> commit.commit(id)).isInstanceOf(InvalidReservationStateException.class);
+    }
+
+    @Test
+    void shouldRejectMissingAndReleasedCommitsWithoutChangingStock() {
+        assertThat(commitRequest(UUID.randomUUID(), product, 4).statusCode()).isEqualTo(404);
+        UUID id = UUID.randomUUID();
+        put(id, product, 4);
+        release(id);
+        assertThat(commitRequest(id, product, 4).statusCode()).isEqualTo(409);
+        assertThat(items.findByProductId(product).orElseThrow().getOnHandQuantity()).isEqualTo(10);
+        assertThat(items.findByProductId(product).orElseThrow().getReservedQuantity()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"product", "quantity"})
+    void shouldValidateCommitIdentityBeforeDecrementingStock(String mismatch) {
+        UUID id = UUID.randomUUID();
+        put(id, product, 4);
+        assertThat(commitRequest(id, mismatch.equals("product") ? UUID.randomUUID() : product,
+                mismatch.equals("quantity") ? 5 : 4).statusCode()).isEqualTo(409);
+        assertThat(items.findByProductId(product).orElseThrow().getOnHandQuantity()).isEqualTo(10);
+        assertThat(items.findByProductId(product).orElseThrow().getReservedQuantity()).isEqualTo(4);
+    }
+
+    @Test
+    void shouldDecrementStockOnceForConcurrentInternalCommits() throws Exception {
+        UUID id = UUID.randomUUID();
+        put(id, product, 4);
+        try (Connection lock = dataSource.getConnection();
+                var statement = lock.prepareStatement("SELECT id FROM inventory.inventory_reservations WHERE id = ? FOR UPDATE")) {
+            lock.setAutoCommit(false);
+            statement.setObject(1, id);
+            statement.executeQuery().close();
+            CompletableFuture<HttpResponse<String>> first = CompletableFuture.supplyAsync(() -> commitRequest(id, product, 4));
+            CompletableFuture<HttpResponse<String>> second = CompletableFuture.supplyAsync(() -> commitRequest(id, product, 4));
+            awaitBlockedRequests();
+            lock.commit();
+            assertThat(first.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+            assertThat(second.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
+        }
+        assertThat(items.findByProductId(product).orElseThrow().getOnHandQuantity()).isEqualTo(6);
+        assertThat(items.findByProductId(product).orElseThrow().getReservedQuantity()).isZero();
+    }
+
+    private HttpResponse<String> commitRequest(UUID id, UUID productId, int quantity) {
+        return request("/internal/v1/inventory-reservations/" + id + "/commit",
+                "{\"productId\":\"" + productId + "\",\"quantity\":" + quantity + "}");
+    }
+
+    private void awaitBlockedRequests() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        int blocked = 0;
+        while (System.nanoTime() < deadline) {
+            blocked = jdbc.queryForObject("""
+                    SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+                        AND state = 'active' AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()
+                    """, Integer.class);
+            if (blocked >= 2) break;
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
+        assertThat(blocked).as("both commit requests must be contending in PostgreSQL").isGreaterThanOrEqualTo(2);
     }
 
     private HttpResponse<String> release(UUID id) {

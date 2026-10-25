@@ -8,6 +8,7 @@ import com.commercecore.payment.infrastructure.persistence.PaymentAttempt;
 import com.commercecore.payment.infrastructure.persistence.PaymentAttemptRepository;
 import com.commercecore.payment.infrastructure.persistence.StripeWebhookEvent;
 import com.commercecore.payment.infrastructure.persistence.StripeWebhookEventRepository;
+import com.commercecore.payment.infrastructure.persistence.PaymentOutboxStore;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,12 +18,14 @@ public class ProcessStripeWebhookService {
     private final PaymentAttemptRepository attempts;
     private final StripeWebhookEventRepository events;
     private final StripeIntentReconciler reconciler;
+    private final PaymentOutboxStore outbox;
 
     public ProcessStripeWebhookService(PaymentAttemptRepository attempts, StripeWebhookEventRepository events,
-                                       StripeIntentReconciler reconciler) {
+                                       StripeIntentReconciler reconciler, PaymentOutboxStore outbox) {
         this.attempts = attempts;
         this.events = events;
         this.reconciler = reconciler;
+        this.outbox = outbox;
     }
 
     @Transactional
@@ -57,5 +60,8 @@ public class ProcessStripeWebhookService {
         }
         attempts.saveAndFlush(attempt);
         events.insertProcessedEvent(event.id(), event.type(), paymentId, Instant.now());
+        if (event.type().equals("payment_intent.succeeded")) {
+            outbox.enqueueSuccess(attempt);
+        }
     }
 }
