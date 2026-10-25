@@ -2,16 +2,12 @@
 
 ## Current state and scope
 
-CommerceCore currently contains a Java 21 / Spring Boot 4.1.1 root Maven
-foundation and Catalog service bootstrap with Actuator health checking and
-PostgreSQL/JPA persistence configuration and Flyway migration infrastructure.
-V1 defines an empty `catalog` schema; no domain tables, entities,
-business functionality, checkout flow, frontend application, or provisioned
-infrastructure exists. A Testcontainers integration test now covers PostgreSQL
-connectivity, Flyway V1, the catalog schema, and migration history. Execution remains
-unverified in the current development environment because Docker is unavailable.
-The sections below define the planned architecture and constraints for future
-implementation.
+CommerceCore contains a Java 21 / Spring Boot 4.1.1 Maven reactor with Catalog,
+Inventory, and Cart services. Each service owns PostgreSQL/JPA persistence and
+Flyway migrations, with real PostgreSQL Testcontainers integration tests and
+Docker-free HTTP bootstrap tests. Checkout, frontend, and provisioned runtime
+infrastructure remain future work. The sections below distinguish implemented
+capabilities from planned architecture and constraints.
 
 The architecture supports the project's portfolio and learning objective of
 demonstrating distributed-systems engineering. Accepted decisions are recorded in
@@ -79,8 +75,34 @@ responsibility. Simultaneous purchases must never oversell stock.
 ### Cart Service
 
 `cart-service` owns shopping carts, cart items, and temporary shopping state.
-A cart is not an order. Cart prices must not be treated as authoritative at
-checkout; the backend must retrieve or validate authoritative Catalog data.
+Its `cart` schema contains carts and owned cart items. A line stores only product
+UUID and positive quantity, with UNIQUE(cart_id, product_id) and a local foreign
+key using ON DELETE CASCADE. There is no cross-service foreign key, product
+snapshot, price, currency, or stock data. Catalog remains the product/price
+authority; Inventory remains the stock authority.
+
+The `/api/v1/carts` API creates and retrieves carts, adds/increments products,
+replaces quantities, and removes items. Any non-null product UUID is accepted
+without Catalog/Inventory calls. Zero is rejected rather than interpreted as
+deletion. Missing carts/items produce explicit 404 ProblemDetail; invalid input
+or quantity overflow produces 400. POST cart returns 201 with a usable Location;
+POST item and PUT quantity return 200 with the updated cart; DELETE item returns
+204 without a body.
+
+Each mutation uses one local transaction. GET uses a read-only transaction with
+an explicit left fetch join of the owned items, avoiding N+1 queries and lazy
+loading after the transaction. Collection mapping remains lazy; Open EntityManager
+in View and Hibernate DDL are disabled. Responses order items by createdAt, then
+UUID in canonical textual order, matching PostgreSQL UUID ordering. Flyway V1
+creates the schema and V2 its tables; history remains in `public`.
+
+Cart concurrent modification is not hardened yet: read/change/write operations
+may lose increments, and competing first additions may encounter the database
+unique constraint. No lock/version/retry strategy or concurrency guarantee is
+introduced in this slice. A later hardening task must address those races.
+Cart has no ownership/authentication, totals, checkout, reservations, or order
+integration. A cart is not an order; future checkout must obtain authoritative
+Catalog prices and coordinate Inventory through explicit service contracts.
 
 ### Order Service
 

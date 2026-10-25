@@ -5,11 +5,28 @@ for demonstrating professional Java and Spring backend engineering.
 
 ## Currently implemented
 
-- Root Maven parent/aggregator (`pom` packaging) with `catalog-service` and
-  `inventory-service` Spring Boot modules.
+- Root Maven parent/aggregator (`pom` packaging) with `catalog-service`,
+  `inventory-service`, and `cart-service` Spring Boot modules.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
+
+Cart owns temporary shopping state in its own PostgreSQL database. Its versioned
+API supports creating/retrieving a cart and adding, replacing quantity, or removing
+items under `/api/v1/carts`. Adding an existing product increments its quantity;
+POST item and PUT quantity both return the updated cart with 200, while removal
+returns 204. Items contain only product UUID and positive quantity, ordered by
+creation time then UUID. Cart does not call Catalog or Inventory, verify product
+existence/stock, store prices, or calculate totals. Catalog remains authoritative
+for products/prices and Inventory for stock. Checkout/order integration and Cart
+concurrency hardening remain future work; concurrent edits can currently lose
+updates or conflict with the unique product-per-cart constraint.
+
+Set `CART_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_cart`),
+`CART_DB_USERNAME`, and `CART_DB_PASSWORD`; credentials have no defaults. Flyway
+creates the `cart` schema and tables, with history in `public`. Hibernate DDL and
+Open EntityManager in View are disabled. PostgreSQL Testcontainers verify
+persistence and HTTP behavior; separate bootstrap smoke tests require no Docker.
 
 Inventory provides application bootstrap, `/actuator/health`, and PostgreSQL/JPA
 persistence infrastructure. Flyway V1 creates the `inventory` schema; V2 adds
@@ -83,7 +100,7 @@ Unix/macOS/Linux:
 ```
 
 `validate` checks the reactor configuration; `verify` builds the parent and
-Catalog and Inventory modules and runs their tests.
+Catalog, Inventory, and Cart modules and runs their tests.
 
 ## Planned
 
