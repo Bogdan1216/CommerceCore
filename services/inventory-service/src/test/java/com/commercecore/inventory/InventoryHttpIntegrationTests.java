@@ -214,6 +214,16 @@ class InventoryHttpIntegrationTests {
         assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(status);
         if (title != null) {
             assertThat(JsonPath.<String>read(response.body(), "$.title")).isEqualTo(title);
+            String code = switch (title) {
+                case "Inventory item not found" -> "INVENTORY_ITEM_NOT_FOUND";
+                case "Inventory item already exists" -> "INVENTORY_ITEM_ALREADY_EXISTS";
+                case "Invalid stock adjustment" -> "INVALID_STOCK_ADJUSTMENT";
+                case "Invalid inventory input" -> "INVALID_INVENTORY_INPUT";
+                default -> null;
+            };
+            if (code != null) {
+                assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo(code);
+            }
         }
         assertThat(response.body()).doesNotContain("stackTrace", "org.hibernate", "SQLException", "inventory_items");
     }

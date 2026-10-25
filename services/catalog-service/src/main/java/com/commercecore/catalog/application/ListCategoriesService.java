@@ -1,9 +1,8 @@
 package com.commercecore.catalog.application;
 
-import java.util.List;
-
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,7 +16,7 @@ public class ListCategoriesService {
     }
 
     @Transactional(readOnly = true)
-    public List<Category> list() {
-        return categoryRepository.findAllByOrderByNameAscIdAsc();
+    public Page<Category> list(int page, int size) {
+        return categoryRepository.findAllByOrderByNameAscIdAsc(new CatalogPageRequest(page, size).toPageable());
     }
 }

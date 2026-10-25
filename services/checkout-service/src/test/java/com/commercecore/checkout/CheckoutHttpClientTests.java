@@ -56,7 +56,7 @@ class CheckoutHttpClientTests {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         CatalogClient client = new CatalogClient(builder, "http://catalog");
-        server.expect(requestTo("http://catalog/api/products/" + product))
+        server.expect(requestTo("http://catalog/api/v1/products/" + product))
                 .andRespond(withSuccess("{\"id\":\"" + product
                         + "\",\"name\":\"Catalog name\",\"price\":123456789012345.1234,\"currency\":\"RON\",\"sku\":\"SKU-1\"}",
                         MediaType.APPLICATION_JSON));
@@ -92,7 +92,7 @@ class CheckoutHttpClientTests {
         CheckoutLine line = line();
         server.expect(requestTo("http://inventory/internal/v1/inventory-reservations/" + line.reservationId()))
                 .andRespond(withStatus(HttpStatus.valueOf(status)).contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                        .body("{\"title\":\"Invalid stock reservation\",\"status\":" + status + "}"));
+                        .body("{\"title\":\"Stock wording changed\",\"code\":\"INVALID_STOCK_RESERVATION\",\"status\":" + status + "}"));
         assertThatThrownBy(() -> client.reserve(line)).isInstanceOf(status == 409
                 ? InsufficientStockException.class : CheckoutUnavailableException.class);
         server.verify();
@@ -106,7 +106,7 @@ class CheckoutHttpClientTests {
         CheckoutLine line = line();
         server.expect(requestTo("http://inventory/internal/v1/inventory-reservations/" + line.reservationId()))
                 .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON)
-                        .body("{\"title\":\"Reservation identity conflict\",\"status\":409}"));
+                        .body("{\"title\":\"Invalid stock reservation\",\"code\":\"RESERVATION_IDENTITY_CONFLICT\",\"status\":409}"));
         assertThatThrownBy(() -> client.reserve(line)).isInstanceOf(CheckoutUnavailableException.class);
         server.verify();
     }
@@ -161,6 +161,42 @@ class CheckoutHttpClientTests {
 
     private CheckoutLine line() {
         return new CheckoutLine(UUID.randomUUID(), product, "Catalog name", new BigDecimal("1.2345"), 3, UUID.randomUUID());
+    }
+
+    @Test
+    void shouldRecognizeMissingInventoryByCodeRegardlessOfTitle() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        InventoryClient client = new InventoryClient(builder, "http://inventory");
+        CheckoutLine line = line();
+        server.expect(requestTo("http://inventory/internal/v1/inventory-reservations/" + line.reservationId()))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body("{\"title\":\"New human wording\",\"status\":404,\"code\":\"INVENTORY_ITEM_NOT_FOUND\"}"));
+        assertThatThrownBy(() -> client.reserve(line)).isInstanceOf(InsufficientStockException.class)
+                .hasCauseInstanceOf(org.springframework.web.client.RestClientResponseException.class);
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"title\":\"Invalid stock reservation\",\"status\":409,\"code\":\"UNKNOWN_CODE\"}",
+            "{\"title\":\"Invalid stock reservation\",\"status\":409}",
+            "{\"title\":\"Invalid stock reservation\",\"status\":409,\"code\":123}",
+            "{\"title\":\"Invalid stock reservation\",\"status\":409,\"code\":{\"value\":\"INVALID_STOCK_RESERVATION\"}}",
+            "{\"status\":409,\"code\":\"INVENTORY_ITEM_NOT_FOUND\"}",
+            "{\"status\":500,\"code\":\"INVALID_STOCK_RESERVATION\"}",
+            "not-json"
+    })
+    void shouldRejectUnknownOrMalformedInventoryRejectionsWithoutInventingStockFailure(String body) {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        InventoryClient client = new InventoryClient(builder, "http://inventory");
+        CheckoutLine line = line();
+        server.expect(requestTo("http://inventory/internal/v1/inventory-reservations/" + line.reservationId()))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(body));
+        assertThatThrownBy(() -> client.reserve(line)).isInstanceOf(CheckoutUnavailableException.class)
+                .hasCauseInstanceOf(org.springframework.web.client.RestClientException.class);
+        server.verify();
     }
 
     @ParameterizedTest

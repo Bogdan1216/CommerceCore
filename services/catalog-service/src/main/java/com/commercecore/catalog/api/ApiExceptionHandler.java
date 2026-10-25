@@ -6,6 +6,7 @@ import com.commercecore.catalog.application.DuplicateProductSkuException;
 import com.commercecore.catalog.application.DuplicateProductSlugException;
 import com.commercecore.catalog.application.InvalidCategoryInputException;
 import com.commercecore.catalog.application.InvalidProductInputException;
+import com.commercecore.catalog.application.InvalidPaginationException;
 import com.commercecore.catalog.application.ProductNotFoundException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -20,6 +21,13 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(InvalidPaginationException.class)
+    public ProblemDetail handleInvalidPagination(InvalidPaginationException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+        problem.setTitle("Invalid pagination");
+        return problem;
+    }
 
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,

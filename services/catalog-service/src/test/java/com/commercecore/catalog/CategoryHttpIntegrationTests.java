@@ -109,7 +109,7 @@ class CategoryHttpIntegrationTests {
         Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
         categoryRepository.saveAndFlush(new Category(id, "Cameras", "Cameras-Unchanged", timestamp, timestamp));
 
-        HttpResponse<String> response = get("/api/categories/" + id);
+        HttpResponse<String> response = get("/api/v1/categories/" + id);
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(JsonPath.<String>read(response.body(), "$.id")).isEqualTo(id.toString());
@@ -121,7 +121,7 @@ class CategoryHttpIntegrationTests {
 
     @Test
     void shouldReturnNotFoundProblemForUnknownCategoryId() throws IOException, InterruptedException {
-        HttpResponse<String> response = get("/api/categories/" + UUID.randomUUID());
+        HttpResponse<String> response = get("/api/v1/categories/" + UUID.randomUUID());
 
         assertProblem(response, 404, "Category not found");
         assertThat(JsonPath.<String>read(response.body(), "$.detail"))
@@ -130,15 +130,15 @@ class CategoryHttpIntegrationTests {
 
     @Test
     void shouldReturnBadRequestProblemForMalformedCategoryId() throws IOException, InterruptedException {
-        assertProblem(get("/api/categories/not-a-uuid"), 400, "Bad Request");
+        assertProblem(get("/api/v1/categories/not-a-uuid"), 400, "Bad Request");
     }
 
     @Test
-    void shouldReturnEmptyArrayWhenCatalogIsEmpty() throws IOException, InterruptedException {
-        HttpResponse<String> response = get("/api/categories");
+    void shouldReturnEmptyPageWhenCatalogIsEmpty() throws IOException, InterruptedException {
+        HttpResponse<String> response = get("/api/v1/categories");
 
         assertThat(response.statusCode()).isEqualTo(200);
-        assertThat(JsonPath.<List<Object>>read(response.body(), "$")).isEmpty();
+        assertThat(JsonPath.<List<Object>>read(response.body(), "$.items")).isEmpty();
     }
 
     @Test
@@ -152,19 +152,19 @@ class CategoryHttpIntegrationTests {
                 new Category(secondBookId, "Books", "books-second", timestamp, timestamp),
                 new Category(firstBookId, "Books", "books-first", timestamp, timestamp)));
 
-        HttpResponse<String> response = get("/api/categories");
+        HttpResponse<String> response = get("/api/v1/categories");
 
         assertThat(response.statusCode()).isEqualTo(200);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/json");
-        assertThat(JsonPath.<List<String>>read(response.body(), "$[*].id"))
+        assertThat(JsonPath.<List<String>>read(response.body(), "$.items[*].id"))
                 .containsExactly(firstBookId.toString(), secondBookId.toString(), cameraId.toString());
-        assertThat(JsonPath.<List<String>>read(response.body(), "$[*].name"))
+        assertThat(JsonPath.<List<String>>read(response.body(), "$.items[*].name"))
                 .containsExactly("Books", "Books", "Cameras");
-        assertThat(JsonPath.<List<String>>read(response.body(), "$[*].slug"))
+        assertThat(JsonPath.<List<String>>read(response.body(), "$.items[*].slug"))
                 .containsExactly("books-first", "books-second", "cameras");
-        assertThat(JsonPath.<List<String>>read(response.body(), "$[*].createdAt"))
+        assertThat(JsonPath.<List<String>>read(response.body(), "$.items[*].createdAt"))
                 .containsExactly(timestamp.toString(), timestamp.toString(), timestamp.toString());
-        assertThat(JsonPath.<List<String>>read(response.body(), "$[*].updatedAt"))
+        assertThat(JsonPath.<List<String>>read(response.body(), "$.items[*].updatedAt"))
                 .containsExactly(timestamp.toString(), timestamp.toString(), timestamp.toString());
     }
 
@@ -303,7 +303,7 @@ class CategoryHttpIntegrationTests {
 
     private HttpResponse<String> delete(String id) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:" + port + "/api/categories/" + id))
+                .uri(URI.create("http://localhost:" + port + "/api/v1/categories/" + id))
                 .timeout(Duration.ofSeconds(10))
                 .DELETE()
                 .build();
@@ -314,7 +314,7 @@ class CategoryHttpIntegrationTests {
 
     private HttpResponse<String> put(String id, String body) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:" + port + "/api/categories/" + id))
+                .uri(URI.create("http://localhost:" + port + "/api/v1/categories/" + id))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .PUT(HttpRequest.BodyPublishers.ofString(body))
@@ -346,7 +346,7 @@ class CategoryHttpIntegrationTests {
 
     private HttpResponse<String> post(String body) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create("http://localhost:" + port + "/api/categories"))
+                .uri(URI.create("http://localhost:" + port + "/api/v1/categories"))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(body))

@@ -43,6 +43,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -272,7 +273,7 @@ class CatalogDatabaseIntegrationTests {
             assertThat(persisted.getCreatedAt()).isNotNull();
             assertThat(persisted.getUpdatedAt()).isNotNull();
         } finally {
-            productRepository.deleteAll(productRepository.findAllByCategoryIdOrderByNameAscIdAsc(category.getId()));
+            jdbcTemplate.update("DELETE FROM catalog.products WHERE category_id = ?", category.getId());
             categoryRepository.deleteById(category.getId());
         }
     }
@@ -357,7 +358,7 @@ class CatalogDatabaseIntegrationTests {
             assertThat(productRepository.findBySku("BOOK-SKU").orElseThrow().getId()).isEqualTo(created.getId());
             assertThat(productRepository.findBySlug("book-slug").orElseThrow().getId()).isEqualTo(created.getId());
         } finally {
-            productRepository.deleteAll(productRepository.findAllByCategoryIdOrderByNameAscIdAsc(category.getId()));
+            jdbcTemplate.update("DELETE FROM catalog.products WHERE category_id = ?", category.getId());
             categoryRepository.deleteById(category.getId());
         }
     }
@@ -559,7 +560,7 @@ class CatalogDatabaseIntegrationTests {
     @Test
     @Transactional
     void shouldReturnEmptyProductListForEmptyCatalog() {
-        assertThat(listProductsService.list(null)).isEmpty();
+        assertThat(listProductsService.list(null, 0, 20).getContent()).isEmpty();
     }
 
     @Test
@@ -567,13 +568,13 @@ class CatalogDatabaseIntegrationTests {
     void shouldReturnEmptyProductListForCategoryWithoutProducts() {
         Category category = persistProductCategory("empty-product-category");
 
-        assertThat(listProductsService.list(category.getId())).isEmpty();
+        assertThat(listProductsService.list(category.getId(), 0, 20).getContent()).isEmpty();
     }
 
     @Test
     @Transactional
     void shouldReturnEmptyProductListForUnknownCategory() {
-        assertThat(listProductsService.list(UUID.randomUUID())).isEmpty();
+        assertThat(listProductsService.list(UUID.randomUUID(), 0, 20).getContent()).isEmpty();
     }
 
     @ParameterizedTest
@@ -598,7 +599,7 @@ class CatalogDatabaseIntegrationTests {
                         BigDecimal.TEN, "USD", timestamp, timestamp)));
         entityManager.clear();
 
-        List<Product> products = listProductsService.list(scope.equals("all") ? null : books.getId());
+        List<Product> products = listProductsService.list(scope.equals("all") ? null : books.getId(), 0, 20).getContent();
 
         if (scope.equals("all")) {
             assertThat(products).extracting(Product::getId)
@@ -673,7 +674,7 @@ class CatalogDatabaseIntegrationTests {
                         BigDecimal.TEN, "USD", timestamp, timestamp)));
         entityManager.clear();
 
-        List<Product> products = productRepository.findAllByCategoryIdOrderByNameAscIdAsc(books.getId());
+        List<Product> products = productRepository.findAllByCategoryIdOrderByNameAscIdAsc(books.getId(), PageRequest.of(0, 20)).getContent();
 
         assertThat(products).extracting(Product::getId).containsExactly(firstBookId, secondBookId, cameraId);
         assertThat(products).extracting(Product::getName).containsExactly("Book", "Book", "Camera Guide");
@@ -1054,7 +1055,7 @@ class CatalogDatabaseIntegrationTests {
     @Test
     @Transactional
     void shouldReturnEmptyListWhenNoCategoriesExist() {
-        assertThat(listCategoriesService.list()).isEmpty();
+        assertThat(listCategoriesService.list(0, 20).getContent()).isEmpty();
     }
 
     @Test
@@ -1070,7 +1071,7 @@ class CatalogDatabaseIntegrationTests {
                 new Category(firstBookId, "Books", "list-books-first", timestamp, timestamp)));
         entityManager.clear();
 
-        List<Category> categories = listCategoriesService.list();
+        List<Category> categories = listCategoriesService.list(0, 20).getContent();
 
         assertThat(categories).extracting(Category::getId)
                 .containsExactly(firstBookId, secondBookId, cameraId);

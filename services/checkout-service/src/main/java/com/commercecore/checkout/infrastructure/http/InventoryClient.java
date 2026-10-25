@@ -42,8 +42,11 @@ public class InventoryClient {
                 } catch (RestClientException decodingFailure) {
                     throw new CheckoutUnavailableException("Inventory returned an unreadable rejection", decodingFailure);
                 }
-                if (problem != null && ("Invalid stock reservation".equals(problem.getTitle())
-                        || "Inventory item not found".equals(problem.getTitle()))) {
+                Object code = problem == null || problem.getProperties() == null ? null : problem.getProperties().get("code");
+                int status = exception.getStatusCode().value();
+                if (problem != null && problem.getStatus() == status
+                        && ((status == 409 && "INVALID_STOCK_RESERVATION".equals(code))
+                            || (status == 404 && "INVENTORY_ITEM_NOT_FOUND".equals(code)))) {
                     throw new InsufficientStockException("Inventory cannot reserve all checkout items", exception);
                 }
             }

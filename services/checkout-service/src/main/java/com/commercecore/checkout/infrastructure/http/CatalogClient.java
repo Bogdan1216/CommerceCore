@@ -24,7 +24,7 @@ public class CatalogClient {
 
     public Product get(UUID id) {
         try {
-            Product product = client.get().uri("/api/products/{id}", id).retrieve().body(Product.class);
+            Product product = client.get().uri("/api/v1/products/{id}", id).retrieve().body(Product.class);
             if (product == null || !id.equals(product.id())) {
                 throw new CheckoutUnavailableException("Catalog returned an invalid product");
             }

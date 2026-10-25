@@ -23,6 +23,7 @@ import com.commercecore.inventory.domain.ReservationStatus;
 import com.commercecore.inventory.infrastructure.persistence.InventoryItem;
 import com.commercecore.inventory.infrastructure.persistence.InventoryItemRepository;
 import com.commercecore.inventory.infrastructure.persistence.InventoryReservationRepository;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -92,6 +93,29 @@ class InternalReservationIntegrationTests {
             assertThat(row.getQuantity()).isEqualTo(4);
         });
         assertThat(items.findByProductId(product).orElseThrow().getReservedQuantity()).isEqualTo(4);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "insufficient", "identity"})
+    void shouldExposeStableReservationRejectionCodesWithoutInternalDetails(String rejection) {
+        UUID id = UUID.randomUUID();
+        if (rejection.equals("identity")) {
+            assertThat(put(id, product, 4).statusCode()).isEqualTo(200);
+        }
+        HttpResponse<String> response = put(id, rejection.equals("missing") ? UUID.randomUUID() : product,
+                rejection.equals("insufficient") ? 11 : 5);
+        int status = rejection.equals("missing") ? 404 : 409;
+        String code = switch (rejection) {
+            case "missing" -> "INVENTORY_ITEM_NOT_FOUND";
+            case "insufficient" -> "INVALID_STOCK_RESERVATION";
+            default -> "RESERVATION_IDENTITY_CONFLICT";
+        };
+        assertThat(response.statusCode()).isEqualTo(status);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
+        assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(status);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo(code);
+        assertThat(JsonPath.<String>read(response.body(), "$.title")).isNotBlank();
+        assertThat(response.body()).doesNotContain("stackTrace", "SQLException", "org.hibernate", "inventory_items");
     }
 
     @ParameterizedTest

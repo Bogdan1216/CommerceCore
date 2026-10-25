@@ -27,6 +27,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "Reservation identity conflicts with the requested operation.");
         problem.setTitle("Reservation identity conflict");
+        problem.setProperty("code", "RESERVATION_IDENTITY_CONFLICT");
         return problem;
     }
 
@@ -43,6 +44,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         }
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, detail);
         problem.setTitle("Invalid inventory input");
+        problem.setProperty("code", "INVALID_INVENTORY_INPUT");
         return handleExceptionInternal(exception, problem, headers, status, request);
     }
 
@@ -50,6 +52,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     public ProblemDetail handleInvalidInput(InvalidInventoryInputException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
         problem.setTitle("Invalid inventory input");
+        problem.setProperty("code", "INVALID_INVENTORY_INPUT");
         return problem;
     }
 
@@ -58,6 +61,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
                 "No inventory item exists for the requested product.");
         problem.setTitle("Inventory item not found");
+        problem.setProperty("code", "INVENTORY_ITEM_NOT_FOUND");
         return problem;
     }
 
@@ -66,6 +70,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "An inventory item already exists for this product.");
         problem.setTitle("Inventory item already exists");
+        problem.setProperty("code", "INVENTORY_ITEM_ALREADY_EXISTS");
         return problem;
     }
 
@@ -74,6 +79,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "The adjustment cannot be applied to the current stock quantities.");
         problem.setTitle("Invalid stock adjustment");
+        problem.setProperty("code", "INVALID_STOCK_ADJUSTMENT");
         return problem;
     }
 
@@ -82,6 +88,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND,
                 "No inventory reservation exists with the requested ID.");
         problem.setTitle("Reservation not found");
+        problem.setProperty("code", "RESERVATION_NOT_FOUND");
         return problem;
     }
 
@@ -90,6 +97,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "The reservation operation conflicts with current stock quantities.");
         problem.setTitle("Invalid stock reservation");
+        problem.setProperty("code", "INVALID_STOCK_RESERVATION");
         return problem;
     }
 
@@ -98,6 +106,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
                 "Only an ACTIVE reservation can be released or committed.");
         problem.setTitle("Invalid reservation state");
+        problem.setProperty("code", "INVALID_RESERVATION_STATE");
         return problem;
     }
 }

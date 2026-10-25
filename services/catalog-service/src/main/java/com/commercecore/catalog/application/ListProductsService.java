@@ -1,10 +1,11 @@
 package com.commercecore.catalog.application;
 
-import java.util.List;
 import java.util.UUID;
 
 import com.commercecore.catalog.infrastructure.persistence.Product;
 import com.commercecore.catalog.infrastructure.persistence.ProductRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,10 +19,11 @@ public class ListProductsService {
     }
 
     @Transactional(readOnly = true)
-    public List<Product> list(UUID categoryId) {
+    public Page<Product> list(UUID categoryId, int page, int size) {
+        Pageable pagination = new CatalogPageRequest(page, size).toPageable();
         if (categoryId == null) {
-            return productRepository.findAllByOrderByNameAscIdAsc();
+            return productRepository.findAllByOrderByNameAscIdAsc(pagination);
         }
-        return productRepository.findAllByCategoryIdOrderByNameAscIdAsc(categoryId);
+        return productRepository.findAllByCategoryIdOrderByNameAscIdAsc(categoryId, pagination);
     }
 }
