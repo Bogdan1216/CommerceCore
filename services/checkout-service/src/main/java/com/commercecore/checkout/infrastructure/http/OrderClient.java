@@ -5,17 +5,20 @@ import java.util.List;
 import java.util.UUID;
 
 import com.commercecore.checkout.application.CheckoutUnavailableException;
+import com.commercecore.checkout.application.FulfillmentIntegrityException;
 import com.commercecore.checkout.domain.CheckoutSession;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 @Component
 public class OrderClient {
     public record Item(UUID productId, String productName, BigDecimal unitPrice, int quantity) { }
     public record Request(UUID checkoutId, String currency, List<Item> items) { }
     public record Result(UUID orderId) { }
+    public record PaidRequest(UUID checkoutId) { }
     private final RestClient client;
 
     public OrderClient(RestClient.Builder builder, @Value("${commercecore.services.order}") String baseUrl) {
@@ -33,6 +36,21 @@ public class OrderClient {
             }
         } catch (RestClientException exception) {
             throw new CheckoutUnavailableException("Order initialization could not be completed", exception);
+        }
+    }
+
+    public void markPaid(CheckoutSession session) {
+        try {
+            client.put().uri("/internal/v1/orders/{id}/paid", session.orderId())
+                    .body(new PaidRequest(session.id())).retrieve().toBodilessEntity();
+        } catch (RestClientResponseException exception) {
+            int status = exception.getStatusCode().value();
+            if (status >= 400 && status < 500 && status != 408 && status != 429) {
+                throw new FulfillmentIntegrityException("Order rejected the paid checkout identity or lifecycle", exception);
+            }
+            throw new CheckoutUnavailableException("Order paid acknowledgement is unavailable", exception);
+        } catch (RestClientException exception) {
+            throw new CheckoutUnavailableException("Order paid acknowledgement could not be reached", exception);
         }
     }
 }

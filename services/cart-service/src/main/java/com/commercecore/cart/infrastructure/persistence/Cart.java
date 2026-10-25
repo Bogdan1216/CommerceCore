@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.commercecore.cart.domain.CartItemNotFoundException;
+import com.commercecore.cart.domain.CartConsumptionConflictException;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -61,6 +62,20 @@ public class Cart {
 
     public void removeItem(UUID productId) {
         items.remove(requireItem(productId));
+        updatedAt = Instant.now();
+    }
+
+    public void consumePurchasedQuantity(UUID productId, int quantity) {
+        CartItem item = items.stream().filter(line -> line.getProductId().equals(productId)).findFirst()
+                .orElseThrow(CartConsumptionConflictException::new);
+        if (quantity <= 0 || item.getQuantity() < quantity) {
+            throw new CartConsumptionConflictException();
+        }
+        if (item.getQuantity() == quantity) {
+            items.remove(item);
+        } else {
+            item.changeQuantity(item.getQuantity() - quantity);
+        }
         updatedAt = Instant.now();
     }
 

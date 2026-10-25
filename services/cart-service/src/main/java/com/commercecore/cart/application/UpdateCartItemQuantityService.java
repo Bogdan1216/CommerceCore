@@ -21,7 +21,7 @@ public class UpdateCartItemQuantityService {
         if (command == null || command.productId() == null) {
             throw new InvalidCartInputException("Update quantity command and product ID are required");
         }
-        Cart cart = getCartService.get(command.cartId());
+        Cart cart = getCartService.getForUpdate(command.cartId());
         cart.changeItemQuantity(command.productId(), command.quantity());
         return cartRepository.saveAndFlush(cart);
     }

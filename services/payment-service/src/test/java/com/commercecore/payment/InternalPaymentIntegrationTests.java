@@ -175,6 +175,21 @@ class InternalPaymentIntegrationTests {
         }
     }
 
+    @Test
+    void shouldRecoverLostInitializationResponseAfterVerifiedPaymentSuccessWithoutAnotherIntent() throws Exception {
+        assertThat(put(body(checkoutId, orderId, "12.34", "RON")).statusCode()).isEqualTo(200);
+        PaymentAttempt linked = reader.get(paymentId);
+        // This fixture establishes terminal truth; verified webhook/outbox atomicity is tested separately.
+        jdbc.update("UPDATE payment.payment_attempts SET status = 'SUCCEEDED' WHERE id = ?", paymentId);
+        HttpResponse<String> recovered = put(body(checkoutId, orderId, "12.34", "RON"));
+        assertThat(recovered.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<String>read(recovered.body(), "$.status")).isEqualTo("SUCCEEDED");
+        assertThat(JsonPath.<String>read(recovered.body(), "$.stripePaymentIntentId")).isEqualTo(linked.getStripePaymentIntentId());
+        verify(gateway, times(1)).create(any());
+        verify(gateway, times(1)).retrieve(linked.getStripePaymentIntentId());
+        assertThat(reader.get(paymentId).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+    }
+
     private String body(UUID checkout, UUID order, String amount, String currency) {
         return "{\"checkoutId\":\"" + checkout + "\",\"orderId\":\"" + order
                 + "\",\"amount\":" + amount + ",\"currency\":\"" + currency + "\"}";

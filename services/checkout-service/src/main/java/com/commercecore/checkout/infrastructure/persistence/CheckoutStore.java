@@ -5,9 +5,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
+import java.util.Objects;
 
 import com.commercecore.checkout.application.CheckoutConflictException;
 import com.commercecore.checkout.application.CheckoutNotFoundException;
+import com.commercecore.checkout.application.CheckoutUnavailableException;
 import com.commercecore.checkout.domain.CheckoutLine;
 import com.commercecore.checkout.domain.CheckoutSession;
 import com.commercecore.checkout.domain.CheckoutStatus;
@@ -78,6 +80,53 @@ public class CheckoutStore {
         return advance(id, CheckoutStatus.ORDER_CREATED, CheckoutStatus.PAYMENT_PENDING);
     }
 
+    @Transactional
+    public CheckoutSession confirmPayment(UUID id, UUID paymentId, UUID orderId) {
+        CheckoutSession current = lock(id);
+        if (!Objects.equals(current.paymentAttemptId(), paymentId) || !Objects.equals(current.orderId(), orderId)) {
+            throw new CheckoutConflictException("Payment confirmation identity does not match the checkout");
+        }
+        if (current.status() == CheckoutStatus.FULFILLMENT_REQUIRED) {
+            return current;
+        }
+        if (current.status() == CheckoutStatus.ORDER_CREATED) {
+            throw new CheckoutUnavailableException("Checkout initiation has not recorded payment pending yet");
+        }
+        if (current.status().progress() < CheckoutStatus.PAYMENT_PENDING.progress()) {
+            setStatus(id, CheckoutStatus.FULFILLMENT_REQUIRED);
+            return load(id);
+        }
+        if (current.status() == CheckoutStatus.PAYMENT_PENDING) {
+            setStatus(id, CheckoutStatus.PAYMENT_CONFIRMED);
+        }
+        return load(id);
+    }
+
+    @Transactional
+    public CheckoutSession markInventoryCommitted(UUID id) {
+        return advance(id, CheckoutStatus.PAYMENT_CONFIRMED, CheckoutStatus.INVENTORY_COMMITTED);
+    }
+
+    @Transactional
+    public CheckoutSession markOrderPaid(UUID id) {
+        return advance(id, CheckoutStatus.INVENTORY_COMMITTED, CheckoutStatus.ORDER_PAID);
+    }
+
+    @Transactional
+    public CheckoutSession markCompleted(UUID id) {
+        return advance(id, CheckoutStatus.ORDER_PAID, CheckoutStatus.COMPLETED);
+    }
+
+    @Transactional
+    public CheckoutSession markFulfillmentRequired(UUID id) {
+        CheckoutSession current = lock(id);
+        if (current.status() != CheckoutStatus.COMPLETED
+                && current.status().progress() >= CheckoutStatus.PAYMENT_CONFIRMED.progress()) {
+            setStatus(id, CheckoutStatus.FULFILLMENT_REQUIRED);
+        }
+        return load(id);
+    }
+
     private CheckoutSession advance(UUID id, CheckoutStatus expected, CheckoutStatus next) {
         CheckoutSession current = lock(id);
         if (current.status() == expected) {
@@ -113,8 +162,7 @@ public class CheckoutStore {
     }
 
     private boolean isFurtherAlong(CheckoutStatus status, CheckoutStatus next) {
-        return status == CheckoutStatus.PAYMENT_PENDING
-                || status == CheckoutStatus.ORDER_CREATED && next == CheckoutStatus.INVENTORY_RESERVED;
+        return status.progress() > next.progress();
     }
 
     private void setStatus(UUID id, CheckoutStatus status) {
@@ -123,7 +171,10 @@ public class CheckoutStore {
     }
 
     private CheckoutSession lock(UUID id) {
-        jdbc.queryForObject("SELECT id FROM checkout.checkout_sessions WHERE id = ? FOR UPDATE", UUID.class, id);
+        if (jdbc.queryForList("SELECT id FROM checkout.checkout_sessions WHERE id = ? FOR UPDATE",
+                UUID.class, id).isEmpty()) {
+            throw new CheckoutNotFoundException("Checkout not found");
+        }
         return load(id);
     }
 

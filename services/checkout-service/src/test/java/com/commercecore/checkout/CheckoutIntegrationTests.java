@@ -232,7 +232,8 @@ class CheckoutIntegrationTests {
         assertThat(post("retry", "{\"cartId\":\"" + CART + "\"}").statusCode()).isEqualTo(503);
         UUID id = jdbc.queryForObject("SELECT id FROM checkout.checkout_sessions", UUID.class);
         CheckoutSession before = store.get(id);
-        assertThat(post("retry", "{\"cartId\":\"" + CART + "\"}").statusCode()).isEqualTo(201);
+        assertThat(post("retry", "{\"cartId\":\"" + CART + "\"}").statusCode())
+                .isEqualTo(failedBoundary.equals("payment") ? 200 : 201);
         CheckoutSession after = store.get(id);
         assertThat(after.lines()).isEqualTo(before.lines());
         assertThat(after.orderId()).isEqualTo(before.orderId());
@@ -326,6 +327,8 @@ class CheckoutIntegrationTests {
 
     private PaymentClient.Result payment(CheckoutSession session) {
         outsideTransaction();
+        assertThat(store.get(session.id()).status().progress())
+                .isGreaterThanOrEqualTo(CheckoutStatus.PAYMENT_PENDING.progress());
         return new PaymentClient.Result(session.paymentAttemptId(), "pi_checkoutTest", "test-only-client-token",
                 session.amount(), session.currency(), "PENDING");
     }

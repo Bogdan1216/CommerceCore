@@ -15,7 +15,8 @@ demonstrating distributed-systems engineering. Accepted decisions are recorded i
 [ADR 0002](decisions/0002-database-per-service.md), [ADR 0003](decisions/0003-incremental-infrastructure.md), and
 [ADR 0004](decisions/0004-inventory-pessimistic-locking.md), and
 [ADR 0005](decisions/0005-stripe-idempotency-and-webhooks.md), and
-[ADR 0006](decisions/0006-checkout-initiation.md).
+[ADR 0006](decisions/0006-checkout-initiation.md), and
+[ADR 0007](decisions/0007-reliable-payment-success-fulfillment.md).
 
 ## Planned components
 
@@ -98,13 +99,14 @@ in View and Hibernate DDL are disabled. Responses order items by createdAt, then
 UUID in canonical textual order, matching PostgreSQL UUID ordering. Flyway V1
 creates the schema and V2 its tables; history remains in `public`.
 
-Cart concurrent modification is not hardened yet: read/change/write operations
-may lose increments, and competing first additions may encounter the database
-unique constraint. No lock/version/retry strategy or concurrency guarantee is
-introduced in this slice. A later hardening task must address those races.
-Cart has no ownership/authentication, totals, checkout, reservations, or order
-integration. A cart is not an order; future checkout must obtain authoritative
-Catalog prices and coordinate Inventory through explicit service contracts.
+Cart mutations now lock the parent Cart row before fetching/mutating items, so
+checkout consumption cannot overwrite concurrent additions. Internal PUT
+`/internal/v1/carts/{cartId}/consumptions/{checkoutId}` atomically records a
+consumption and subtracts only purchased quantities. Identical replay is a no-op;
+conflicting cart/quantities return 409. Missing or insufficient matching quantities
+also conflict, preserving data. Cart V3 owns the immutable consumption records and
+lines. Cart has no ownership/authentication, prices or totals and remains distinct
+from an Order; Checkout still obtains authoritative Catalog prices.
 
 ### Order Service
 
@@ -116,11 +118,12 @@ product name or price must not change when Catalog changes later.
 case, aggregate retrieval, and cancellation. There is deliberately no public
 POST `/api/v1/orders` route: future trusted checkout orchestration must retrieve
 authoritative backend Catalog data before invoking `CreateOrderService`.
-Frontend-submitted prices are not an authoritative creation contract. There are
-currently no calls to Catalog, Cart, Inventory, or Payment and no checkout flow.
+Frontend-submitted prices are not an authoritative creation contract. Order itself
+makes no calls to Catalog, Cart, Inventory or Payment; Checkout orchestrates through
+its internal contracts.
 
 Flyway V1 creates `orders`; V2 creates `orders.orders` and `orders.order_items`.
-The order stores UUID, CREATED/CANCELLED status, currency, and timestamps. Each
+The order stores UUID, CREATED/CANCELLED/PAID status, currency, and timestamps. Each
 owned item snapshots product UUID/name (up to 180 characters), unit price, positive
 quantity, and creation timestamp. Items cannot be edited through domain methods;
 JPA columns are non-updatable. UNIQUE(order_id, product_id) rejects duplicate
@@ -134,12 +137,15 @@ the value. Line total is unitPrice * quantity; order total sums line totals.
 Those calculations belong to the snapshot model and are reused by API mapping.
 No totals, prices from Cart, or speculative Catalog fields are persisted.
 
-The only transition is CREATED -> CANCELLED. Cancellation changes order status
+The lifecycle is CREATED -> CANCELLED or CREATED -> PAID. Cancellation changes order status
 and updatedAt only; snapshot values and createdAt remain unchanged. A cancelled
 order is terminal. Cancellation locks the Order row before checking its state
 and uses the explicit aggregate fetch query for its response in the same local
 transaction. Two competing cancellations cannot both succeed. There is no
-payment, refund, inventory release, retry, or distributed side effect.
+refund, inventory release, retry, or distributed side effect inside Order.
+V4 permits PAID; internal PUT `/internal/v1/orders/{id}/paid` validates checkout
+association and locks the order. Repeating PAID is a successful no-op; CANCELLED
+conflicts. A PAID order cannot be cancelled.
 
 GET `/api/v1/orders/{orderId}` and POST `/{orderId}/cancel` return explicit
 OrderResponse DTOs with snapshots and derived totals, excluding internal item
@@ -150,8 +156,8 @@ createdAt, then canonical UUID order, consistent with Cart. Hibernate DDL and
 Open EntityManager in View remain disabled. PostgreSQL Testcontainers verify
 migrations, constraints, exact money, snapshot persistence, cancellation, query
 count, competing cancellations, and absence of public creation. Smoke tests
-remain Docker-free. Authentication/ownership and distributed checkout integration
-remain future work; the internal creation contract itself is not an authorization
+remain Docker-free. Authentication/ownership remain future work;
+the internal creation contract itself is not an authorization
 mechanism and must only be invoked by a trusted backend caller.
 
 ### Payment Service
@@ -236,11 +242,23 @@ boundaries, rollback, recovery, duplicate processing, and actual row-lock conten
 See ADR 0005 for the finite provider idempotency window and manual reconciliation
 requirement for older ambiguous outcomes. Hibernate DDL and Open EntityManager in
 View stay disabled; smoke tests remain Docker-free. Frontend collection, refunds,
-fulfillment integration, and automated provider reconciliation remain future work.
+and automated provider reconciliation remain future work. Checkout-linked verified
+success now also inserts a deterministic outbox event atomically with payment
+status and the Stripe ledger. Payment V6 creates `payment.payment_outbox` and
+backfills existing checkout-linked SUCCEEDED attempts.
+
+The focused dispatcher claims a due row with FOR UPDATE SKIP LOCKED, commits a
+60-second lease/token, performs HTTP outside the transaction, then conditionally
+records its result using that token. Stale workers cannot overwrite a newer claim.
+Timeouts, 408/429 and 5xx retry with 5-second exponential backoff capped at
+300 seconds; ten attempts or a non-retryable response stop delivery as FAILED.
+Only a Checkout completion acknowledgement marks DELIVERED. Fixed/truncated
+diagnostics exclude response bodies and secrets. This is at-least-once HTTP
+delivery with idempotent effects, not exactly-once delivery.
 
 ### Checkout Service
 
-`checkout-service` synchronously orchestrates initiation only. Cart supplies product
+`checkout-service` orchestrates initiation and reliable paid fulfillment. Cart supplies product
 UUIDs/quantities and Catalog supplies authoritative names, prices and currency.
 The `checkout` schema stores a session and immutable plan before remote effects,
 including every reservation UUID, order UUID and first PaymentAttempt UUID.
@@ -253,7 +271,8 @@ or remote side effects. Initiation returns 201 with a usable Location; a complet
 initiation replay returns 200 and retrieves its existing payment intent.
 
 The state path is CREATED -> PLANNED -> INVENTORY_RESERVED -> ORDER_CREATED ->
-PAYMENT_PENDING. Database uniqueness and short row-locked local transitions protect
+PAYMENT_PENDING, then PAYMENT_CONFIRMED -> INVENTORY_COMMITTED -> ORDER_PAID ->
+COMPLETED after verified payment notification. Database uniqueness and short row-locked local transitions protect
 concurrent planning; callers reuse the winning plan. Remote PUTs are idempotent by
 caller-known identity, so overlapping requests cannot duplicate business effects.
 No Checkout database transaction or row lock spans an HTTP call.
@@ -278,8 +297,21 @@ Checkout input cannot supply prices or totals. These internal HTTP endpoints
 are not authenticated/authorized yet. Deployment must restrict access; the
 `internal` path is not a security mechanism. Checkout never stores/logs clientSecret.
 Stripe retains its existing UUID idempotency, signature verification and webhook
-authority. Initiation does not commit inventory, clear Cart or fulfill orders.
-See [ADR 0006](decisions/0006-checkout-initiation.md).
+authority. Internal PUT `/internal/v1/checkouts/{id}/payment-succeeded` validates
+the persisted payment/order identities, records payment confirmation, and resumes
+sequential inventory commit, Order paid, then Cart consumption. It returns 204
+only when COMPLETED, including identical completed replay. Temporary failures
+leave the last durable successful step and return 503; deterministic conflicts
+record FULFILLMENT_REQUIRED and return 409. No post-payment stock release or
+payment rollback is attempted. Refunds/manual recovery tooling remain deferred.
+
+Initiation records PAYMENT_PENDING before contacting Payment, closing the crash
+window in which a verified success could otherwise arrive before local readiness.
+A lost initialization response after success retrieves the linked intent rather
+than creating another one. Once confirmation is recorded, callers use GET status
+instead of restarting initialization. Fulfillment itself never calls Stripe or
+uses clientSecret. See [ADR 0006](decisions/0006-checkout-initiation.md) and
+[ADR 0007](decisions/0007-reliable-payment-success-fulfillment.md).
 
 ### Notification Service
 
@@ -349,9 +381,9 @@ The conceptual sequence is:
 5. Initiate payment.
 6. Confirm successful checkout after the required outcomes are known.
 
-Steps 1–5 are now implemented by Checkout initiation; step 6 remains deferred.
-The workflow stops at PAYMENT_PENDING. Inventory commit, Cart clearing, payment
-failure recovery after initialization, and fulfillment require a later feature.
+Steps 1–5 are implemented by initiation. Verified payment success now drives
+inventory commit, Order paid, purchased-quantity Cart consumption and COMPLETED.
+Refunds, shipping and payment-failure recovery after initialization remain deferred.
 An unknown payment outcome must be reconciled before assuming no charge occurred.
 
 ## Concurrent purchase invariant
@@ -368,9 +400,10 @@ through idempotent internal reservation identities.
 
 ## Future reliability requirements
 
-Checkout initiation already implements reservation idempotency, synchronous
-compensation and bounded remote waits as described above. The broader properties
-below remain requirements for the future completion/fulfillment workflow.
+Checkout implements reservation idempotency, payment-success outbox delivery and
+forward fulfillment recovery as described above. The broader properties below
+cover current guarantees and future reliability work; not every listed capability
+is implemented.
 
 | Property | Purpose in CommerceCore |
 | --- | --- |
@@ -395,4 +428,6 @@ events can arrive more than once. Duplicate payment notifications must not
 create duplicate business effects. Retries must not create duplicate charges or
 order transitions. Failed checkout must not permanently strand reservations,
 and partial failures must leave the system recoverable. The mechanisms for
-achieving these guarantees will be selected when the workflow is implemented.
+achieving these guarantees for payment failure/cancellation remain future work.
+Payment success already uses the outbox and forward recovery described above;
+fulfillment failure after successful payment must not be treated as payment rollback.

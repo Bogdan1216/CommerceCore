@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.commercecore.checkout.application.CheckoutConflictException;
 import com.commercecore.checkout.application.CheckoutUnavailableException;
 import com.commercecore.checkout.application.InsufficientStockException;
+import com.commercecore.checkout.application.FulfillmentIntegrityException;
 import com.commercecore.checkout.domain.CheckoutLine;
 import com.commercecore.checkout.domain.CheckoutSession;
 import com.commercecore.checkout.domain.CheckoutStatus;
@@ -23,6 +24,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.web.client.RestClient;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -120,7 +122,7 @@ class CheckoutHttpClientTests {
                 .andExpect(content().json("""
                         {"checkoutId":"%s","currency":"RON","items":[
                           {"productId":"%s","productName":"Catalog name","unitPrice":1.2345,"quantity":3}]}
-                        """.formatted(session.id(), product), true))
+                        """.formatted(session.id(), product), JsonCompareMode.STRICT))
                 .andRespond(withSuccess("{\"orderId\":\"" + session.orderId() + "\"}", MediaType.APPLICATION_JSON));
         client.ensure(session);
         server.verify();
@@ -159,6 +161,75 @@ class CheckoutHttpClientTests {
 
     private CheckoutLine line() {
         return new CheckoutLine(UUID.randomUUID(), product, "Catalog name", new BigDecimal("1.2345"), 3, UUID.randomUUID());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {200, 404, 409, 503})
+    void shouldCommitTheExpectedReservationAndDistinguishIntegrityFromTemporaryFailure(int status) {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        InventoryClient client = new InventoryClient(builder, "http://inventory");
+        CheckoutLine line = line();
+        server.expect(requestTo("http://inventory/internal/v1/inventory-reservations/" + line.reservationId() + "/commit"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("{\"productId\":\"" + product + "\",\"quantity\":3}", JsonCompareMode.STRICT))
+                .andRespond(withStatus(HttpStatus.valueOf(status)).contentType(MediaType.APPLICATION_JSON)
+                        .body(status == 200 ? "{\"id\":\"" + line.reservationId() + "\",\"productId\":\""
+                                + product + "\",\"quantity\":3,\"status\":\"COMMITTED\"}" : "{}"));
+        if (status == 200) {
+            client.commitReservation(line);
+        } else {
+            assertThatThrownBy(() -> client.commitReservation(line)).isInstanceOf(status == 503
+                    ? CheckoutUnavailableException.class : FulfillmentIntegrityException.class);
+        }
+        server.verify();
+    }
+
+    @Test
+    void shouldMarkOnlyThePersistedOrderPaidWithItsCheckoutIdentity() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        OrderClient client = new OrderClient(builder, "http://order");
+        CheckoutSession session = session();
+        server.expect(requestTo("http://order/internal/v1/orders/" + session.orderId() + "/paid"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("{\"checkoutId\":\"" + session.id() + "\"}", JsonCompareMode.STRICT))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+        client.markPaid(session);
+        server.verify();
+    }
+
+    @Test
+    void shouldConsumeOnlyPersistedPurchasedQuantitiesWithoutPricingOrBlindCartClearing() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        CartClient client = new CartClient(builder, "http://cart");
+        CheckoutSession session = session();
+        server.expect(requestTo("http://cart/internal/v1/carts/" + session.cartId() + "/consumptions/" + session.id()))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("[{\"productId\":\"" + product + "\",\"quantity\":3}]", JsonCompareMode.STRICT))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+        client.consumeCheckout(session);
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {409, 503})
+    void shouldDistinguishCartAndOrderIntegrityConflictsFromTemporaryFailures(int status) {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        CartClient carts = new CartClient(builder, "http://cart");
+        OrderClient orders = new OrderClient(builder, "http://order");
+        CheckoutSession session = session();
+        server.expect(requestTo("http://cart/internal/v1/carts/" + session.cartId() + "/consumptions/" + session.id()))
+                .andRespond(withStatus(HttpStatus.valueOf(status)));
+        server.expect(requestTo("http://order/internal/v1/orders/" + session.orderId() + "/paid"))
+                .andRespond(withStatus(HttpStatus.valueOf(status)));
+        assertThatThrownBy(() -> carts.consumeCheckout(session)).isInstanceOf(status == 409
+                ? FulfillmentIntegrityException.class : CheckoutUnavailableException.class);
+        assertThatThrownBy(() -> orders.markPaid(session)).isInstanceOf(status == 409
+                ? FulfillmentIntegrityException.class : CheckoutUnavailableException.class);
+        server.verify();
     }
 
     private CheckoutSession session() {

@@ -33,7 +33,8 @@ public class PaymentClient {
                     .retrieve().body(Result.class);
             if (result == null || !session.paymentAttemptId().equals(result.paymentAttemptId())
                     || result.amount() == null || session.amount().compareTo(result.amount()) != 0
-                    || !session.currency().equals(result.currency()) || !"PENDING".equals(result.status())
+                    || !session.currency().equals(result.currency())
+                    || !("PENDING".equals(result.status()) || "SUCCEEDED".equals(result.status()))
                     || result.stripePaymentIntentId() == null || !result.stripePaymentIntentId().matches("pi_[A-Za-z0-9]+")
                     || result.clientSecret() == null || result.clientSecret().isBlank()) {
                 throw new CheckoutUnavailableException("Payment returned data inconsistent with the checkout plan");

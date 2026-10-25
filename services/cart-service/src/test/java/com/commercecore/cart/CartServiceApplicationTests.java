@@ -8,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 
 import com.commercecore.cart.infrastructure.persistence.CartRepository;
+import com.commercecore.cart.application.ConsumeCheckoutCartService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +19,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 // HTTP bootstrap only; persistence is verified separately against PostgreSQL.
-@MockitoBean(types = CartRepository.class)
+@MockitoBean(types = {CartRepository.class, ConsumeCheckoutCartService.class})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
 class CartServiceApplicationTests {

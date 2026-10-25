@@ -82,7 +82,7 @@ class OrderDatabaseIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL ");
         assertThat(jdbcTemplate.queryForList("""
                 SELECT version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank
-                """, String.class)).containsExactly("1", "2", "3");
+                """, String.class)).containsExactly("1", "2", "3", "4");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('orders.orders')::text", String.class))
                 .isEqualTo("orders.orders");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('orders.order_items')::text", String.class))

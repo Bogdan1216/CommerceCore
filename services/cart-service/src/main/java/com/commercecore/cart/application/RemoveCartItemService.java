@@ -23,7 +23,7 @@ public class RemoveCartItemService {
         if (productId == null) {
             throw new InvalidCartInputException("Product ID is required");
         }
-        Cart cart = getCartService.get(cartId);
+        Cart cart = getCartService.getForUpdate(cartId);
         cart.removeItem(productId);
         cartRepository.saveAndFlush(cart);
     }

@@ -21,7 +21,7 @@ public class AddCartItemService {
         if (command == null || command.productId() == null) {
             throw new InvalidCartInputException("Add item command and product ID are required");
         }
-        Cart cart = getCartService.get(command.cartId());
+        Cart cart = getCartService.getForUpdate(command.cartId());
         cart.addItem(command.productId(), command.quantity());
         return cartRepository.saveAndFlush(cart);
     }
