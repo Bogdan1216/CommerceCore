@@ -1,0 +1,29 @@
+server:
+  port: ${CHECKOUT_PORT:8085}
+
+spring:
+  application:
+    name: checkout-service
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  datasource:
+    url: ${CHECKOUT_DB_URL:jdbc:postgresql://localhost:5432/commercecore_checkout}
+    username: ${CHECKOUT_DB_USERNAME}
+    password: ${CHECKOUT_DB_PASSWORD}
+  flyway:
+    default-schema: public
+
+commercecore:
+  services:
+    cart: ${CART_SERVICE_URL:http://localhost:8082}
+    catalog: ${CATALOG_SERVICE_URL:http://localhost:8080}
+    inventory: ${INVENTORY_SERVICE_URL:http://localhost:8081}
+    order: ${ORDER_SERVICE_URL:http://localhost:8083}
+    payment: ${PAYMENT_SERVICE_URL:http://localhost:8084}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

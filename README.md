@@ -7,7 +7,7 @@ for demonstrating professional Java and Spring backend engineering.
 
 - Root Maven parent/aggregator (`pom` packaging) with `catalog-service`,
   `inventory-service`, `cart-service`, `order-service`, and `payment-service`
-  Spring Boot modules.
+  Spring Boot modules, plus `checkout-service` for checkout initiation.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
@@ -38,7 +38,7 @@ functionality; use Stripe test mode in development. Webhook API versions must
 match the SDK's pinned version. Missing
 configuration fails on use, while smoke tests still boot without Stripe settings.
 Tests use a substituted gateway and locally generated signatures, with no live
-Stripe account or credentials. Checkout and frontend payment collection remain
+Stripe account or credentials. Frontend payment collection remains
 unimplemented. See [ADR 0005](docs/decisions/0005-stripe-idempotency-and-webhooks.md)
 for recovery semantics and Stripe's finite idempotency-key retention window.
 Set `PAYMENT_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_payment`),
@@ -137,6 +137,24 @@ files, never edits to existing migrations. Hibernate must match mapped entities
 to the migrated schema, not evolve it; DDL remains `none` while no entities exist,
 with mapping validation to be enabled when entities are introduced.
 
+Checkout initiation is available through `POST /api/v1/checkouts` with an
+`Idempotency-Key` header and only `cartId` in the body. Cart supplies quantities;
+Catalog supplies authoritative product snapshots/prices. Checkout persists its
+immutable plan and reservation/order/payment UUIDs before remote effects. Internal
+Inventory, Order and Payment PUT contracts reuse those identities on retries;
+Stripe retains its PaymentAttempt-based idempotency key. GET
+`/api/v1/checkouts/{checkoutId}` reads durable status without a client secret.
+Successful initiation stops at `PAYMENT_PENDING`, not payment completion.
+Verified Stripe webhooks remain authoritative for payment success.
+
+Remote timeouts preserve resumable state. Definitive stock rejection compensates
+reservations; failed compensation leaves `COMPENSATION_REQUIRED` for future
+recovery handling. There is no distributed transaction, Saga framework, Kafka or
+outbox. Inventory commit, Cart clearing and fulfillment are not implemented.
+Internal endpoints have no authentication yet and must not be exposed to untrusted
+callers. See [ADR 0006](docs/decisions/0006-checkout-initiation.md) for contracts,
+configuration, concurrency and recovery limits.
+
 The root build requires JDK 21. The Maven Wrapper downloads and uses Maven
 3.10.0; a global Maven installation is not required.
 
@@ -155,7 +173,7 @@ Unix/macOS/Linux:
 ```
 
 `validate` checks the reactor configuration; `verify` builds the parent and
-Catalog, Inventory, Cart, Order, and Payment modules and runs their tests.
+Catalog, Inventory, Cart, Order, Payment, and Checkout modules and runs their tests.
 
 ## Planned
 
@@ -174,9 +192,8 @@ contracts. Cross-service database access and shared domain entities are forbidde
 | `notification-service` | Customer notifications |
 | `api-gateway` | External entry point and routing |
 
-Further technology roadmap: Redis, Kafka, Docker, Docker Compose,
-Stripe test mode, React, TypeScript, Prometheus, Grafana,
-distributed tracing, and GitHub Actions. None is integrated yet.
+Further technology roadmap: Redis, Kafka, Docker Compose, React, TypeScript,
+Prometheus, Grafana, distributed tracing, and GitHub Actions.
 
 ## Repository layout
 

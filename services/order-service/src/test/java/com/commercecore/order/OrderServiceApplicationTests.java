@@ -7,6 +7,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
+import com.commercecore.order.application.EnsureOrderService;
+
 import com.commercecore.order.infrastructure.persistence.OrderRepository;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
@@ -18,7 +20,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 // HTTP bootstrap only; persistence is verified separately against PostgreSQL.
-@MockitoBean(types = OrderRepository.class)
+@MockitoBean(types = {OrderRepository.class, EnsureOrderService.class})
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
 class OrderServiceApplicationTests {

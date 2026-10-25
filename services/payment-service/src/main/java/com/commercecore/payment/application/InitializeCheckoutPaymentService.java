@@ -1,0 +1,46 @@
+package com.commercecore.payment.application;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+
+import com.commercecore.payment.application.stripe.CreateStripePaymentIntentService;
+import com.commercecore.payment.application.stripe.StripePaymentIntentResult;
+import com.commercecore.payment.infrastructure.persistence.PaymentAttempt;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class InitializeCheckoutPaymentService {
+    public record Result(PaymentAttempt attempt, StripePaymentIntentResult intent) {
+        @Override
+        public String toString() {
+            return "Checkout payment initialization [clientSecret=REDACTED]";
+        }
+    }
+
+    private final EnsurePaymentAttemptService attempts;
+    private final CreateStripePaymentIntentService intents;
+    private final GetPaymentAttemptService reader;
+
+    public InitializeCheckoutPaymentService(EnsurePaymentAttemptService attempts,
+            CreateStripePaymentIntentService intents, GetPaymentAttemptService reader) {
+        this.attempts = attempts;
+        this.intents = intents;
+        this.reader = reader;
+    }
+
+    @Transactional(propagation = Propagation.NEVER)
+    public Result initialize(UUID paymentId, UUID checkoutId, UUID orderId, BigDecimal amount, String currency) {
+        PaymentAttempt attempt = attempts.ensure(paymentId, checkoutId, orderId, amount, currency);
+        // Stripe may prune idempotency keys after 24 hours; an unlinked outcome is then ambiguous.
+        if (attempt.getStripePaymentIntentId() == null
+                && !attempt.getCreatedAt().isAfter(Instant.now().minus(Duration.ofHours(24)))) {
+            throw new PaymentReconciliationRequiredException();
+        }
+        StripePaymentIntentResult intent = intents.create(paymentId);
+        return new Result(reader.get(paymentId), intent);
+    }
+}

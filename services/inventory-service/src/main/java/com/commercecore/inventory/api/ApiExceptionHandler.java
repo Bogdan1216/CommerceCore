@@ -1,5 +1,6 @@
 package com.commercecore.inventory.api;
 
+import com.commercecore.inventory.application.ReservationIdentityConflictException;
 import com.commercecore.inventory.application.InvalidInventoryInputException;
 import com.commercecore.inventory.application.InventoryItemAlreadyExistsException;
 import com.commercecore.inventory.application.InventoryItemNotFoundException;
@@ -20,6 +21,14 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(ReservationIdentityConflictException.class)
+    public ProblemDetail handleIdentityConflict() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Reservation identity conflicts with the requested operation.");
+        problem.setTitle("Reservation identity conflict");
+        return problem;
+    }
 
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,

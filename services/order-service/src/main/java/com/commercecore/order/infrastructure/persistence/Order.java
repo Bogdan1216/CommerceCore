@@ -30,6 +30,9 @@ public class Order {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
+    @Column(name = "checkout_id", updatable = false, unique = true)
+    private UUID checkoutId;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 16)
     private OrderStatus status;
@@ -51,6 +54,10 @@ public class Order {
     }
 
     public Order(UUID id, String currency, List<OrderItem> items, Instant createdAt, Instant updatedAt) {
+        this(id, null, currency, items, createdAt, updatedAt);
+    }
+
+    public Order(UUID id, UUID checkoutId, String currency, List<OrderItem> items, Instant createdAt, Instant updatedAt) {
         if (currency == null || !currency.matches("[A-Z]{3}")) {
             throw new InvalidOrderInputException("Currency must contain exactly three uppercase ASCII letters");
         }
@@ -64,6 +71,7 @@ public class Order {
             }
         }
         this.id = Objects.requireNonNull(id, "id must not be null");
+        this.checkoutId = checkoutId;
         this.status = OrderStatus.CREATED;
         this.currency = currency;
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
@@ -86,6 +94,10 @@ public class Order {
 
     public UUID getId() {
         return id;
+    }
+
+    public UUID getCheckoutId() {
+        return checkoutId;
     }
 
     public OrderStatus getStatus() {

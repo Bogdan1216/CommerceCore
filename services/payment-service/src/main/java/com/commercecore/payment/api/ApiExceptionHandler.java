@@ -1,5 +1,7 @@
 package com.commercecore.payment.api;
 
+import com.commercecore.payment.application.PaymentIdentityConflictException;
+import com.commercecore.payment.application.PaymentReconciliationRequiredException;
 import com.commercecore.payment.application.PaymentAttemptNotFoundException;
 import com.commercecore.payment.application.stripe.InvalidStripeWebhookException;
 import com.commercecore.payment.application.stripe.StripeIntegrityException;
@@ -14,6 +16,22 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(PaymentReconciliationRequiredException.class)
+    public ProblemDetail handleReconciliationRequired() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Payment initialization requires provider reconciliation before retry.");
+        problem.setTitle("Payment reconciliation required");
+        return problem;
+    }
+
+    @ExceptionHandler(PaymentIdentityConflictException.class)
+    public ProblemDetail handleIdentityConflict() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Payment identity conflicts with immutable checkout data.");
+        problem.setTitle("Payment identity conflict");
+        return problem;
+    }
 
     @ExceptionHandler(InvalidStripeWebhookException.class)
     public ProblemDetail handleInvalidWebhook(InvalidStripeWebhookException exception) {
