@@ -3,8 +3,8 @@
 ## Current state and scope
 
 CommerceCore contains a Java 21 / Spring Boot 4.1.1 Maven reactor with Catalog,
-Inventory, Cart, and Order services. Each service owns PostgreSQL/JPA persistence
-and Flyway migrations, with real PostgreSQL Testcontainers integration tests and
+Inventory, Cart, Order, and Payment services. Each service owns PostgreSQL/JPA
+persistence and Flyway migrations, with real PostgreSQL Testcontainers tests and
 Docker-free HTTP bootstrap tests. Checkout, frontend, and provisioned runtime
 infrastructure remain future work. The sections below distinguish implemented
 capabilities from planned architecture and constraints.
@@ -158,6 +158,45 @@ mechanism and must only be invoked by a trusted backend caller.
 future Stripe integration in test mode, and future webhook processing. It does
 not own the order lifecycle. Raw card details must never be stored, and future
 Stripe webhook handling must verify signatures.
+
+`services/payment-service` now owns durable PaymentAttempt records in
+`payment.payment_attempts`, created by Flyway V1 (schema) and V2 (table). Each
+attempt stores UUID, external order UUID, BigDecimal amount, currency, status,
+and creation/update timestamps. Order identity and monetary values cannot be
+changed through domain operations and are mapped as non-updatable columns.
+There is no FK to Order and no UNIQUE(order_id): an order may have multiple
+independent attempts. Only primary-key lookups are currently required, so no
+additional index is introduced.
+
+Internal creation accepts trusted backend Order amounts/currency without querying
+Order yet. An amount must be positive and fit NUMERIC(19,4) exactly; currency is
+exactly three uppercase ASCII letters. As in Order, monetary validation rejects
+values requiring rounding or exceeding the supported range. Trailing zeroes may
+differ in scale after persistence without changing the value. Database NOT NULL
+and CHECK constraints protect required fields, amount, currency, and status.
+
+The only transitions are PENDING -> SUCCEEDED and PENDING -> FAILED. Both states
+are terminal; duplicate or conflicting terminal transitions fail explicitly.
+Each mutation locks its PaymentAttempt row with JPA PESSIMISTIC_WRITE before
+checking state, in one local transaction. GET uses an ordinary read-only lookup.
+Creation also uses one local transaction; no remote calls or automatic retries
+are involved. Real PostgreSQL tests force competing success/failure operations
+to contend and verify one winner plus an invalid-state rejection.
+
+Only GET `/api/v1/payments/{paymentId}` is public, returning an explicit DTO with
+id, orderId, amount, currency, status, createdAt, and updatedAt. Missing attempts
+return 404 ProblemDetail; malformed identifiers return 400. Local advice also
+maps invalid input to 400 and invalid transitions to 409. Creation and terminal
+transitions have no public HTTP routes, so frontend amounts are not a payment
+creation contract. A future trusted caller must obtain authoritative Order data;
+the internal Java contract itself is not an authorization mechanism.
+
+Stripe and provider-specific fields/abstractions are absent. No external funds
+are collected and no Order state is changed by this core. Stripe integration,
+webhook signature verification/idempotency, and checkout coordination remain
+subsequent work. Hibernate DDL and Open EntityManager in View are disabled;
+Testcontainers verify real PostgreSQL behavior while bootstrap smoke tests remain
+Docker-free.
 
 ### Notification Service
 

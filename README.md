@@ -6,10 +6,28 @@ for demonstrating professional Java and Spring backend engineering.
 ## Currently implemented
 
 - Root Maven parent/aggregator (`pom` packaging) with `catalog-service`,
-  `inventory-service`, `cart-service`, and `order-service` Spring Boot modules.
+  `inventory-service`, `cart-service`, `order-service`, and `payment-service`
+  Spring Boot modules.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
+
+Payment owns durable payment attempts, independent of Order lifecycle. Internal
+services create PENDING attempts and mark them SUCCEEDED or FAILED; both outcomes
+are terminal and repeated transitions are rejected. Multiple attempts for the
+same order UUID are allowed. Amount/currency come from trusted backend
+orchestration using authoritative Order data; no Order lookup exists yet.
+Amounts use BigDecimal, must be positive, and must fit NUMERIC(19,4) exactly
+without rounding. PostgreSQL row locks protect competing terminal transitions.
+
+Only `GET /api/v1/payments/{paymentId}` is public. There is no frontend payment
+creation or success/failure mutation endpoint. Stripe, external payment processing,
+webhook verification/idempotency, and checkout integration remain unimplemented.
+Set `PAYMENT_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_payment`),
+`PAYMENT_DB_USERNAME`, and `PAYMENT_DB_PASSWORD`; credentials have no defaults.
+Flyway owns the `payment` schema, with history in `public`; Hibernate DDL and Open
+EntityManager in View are disabled. PostgreSQL Testcontainers verify persistence,
+money, lifecycle, concurrency, and HTTP contracts; smoke tests need no Docker.
 
 Order owns durable commercial snapshots in its own PostgreSQL database. Internal
 `CreateOrderService` accepts trusted backend snapshots of product UUID/name,
@@ -119,7 +137,7 @@ Unix/macOS/Linux:
 ```
 
 `validate` checks the reactor configuration; `verify` builds the parent and
-Catalog, Inventory, Cart, and Order modules and runs their tests.
+Catalog, Inventory, Cart, Order, and Payment modules and runs their tests.
 
 ## Planned
 
