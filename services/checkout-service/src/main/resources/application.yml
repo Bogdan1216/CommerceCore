@@ -15,6 +15,10 @@ spring:
     default-schema: public
 
 commercecore:
+  security:
+    issuer: ${IDENTITY_ISSUER:http://localhost:8086}
+    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8086/.well-known/jwks.json}
+    audience: ${COMMERCECORE_API_AUDIENCE:commercecore-api}
   services:
     cart: ${CART_SERVICE_URL:http://localhost:8082}
     catalog: ${CATALOG_SERVICE_URL:http://localhost:8080}
@@ -27,3 +31,8 @@ management:
     web:
       exposure:
         include: health
+
+logging:
+  level:
+    org.springframework.web: WARN
+    org.springframework.security: INFO

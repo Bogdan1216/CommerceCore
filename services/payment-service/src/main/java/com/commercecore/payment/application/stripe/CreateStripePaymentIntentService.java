@@ -29,7 +29,7 @@ public class CreateStripePaymentIntentService {
 
     @Transactional(propagation = Propagation.NEVER)
     public StripePaymentIntentResult create(UUID paymentId) {
-        PaymentAttempt attempt = getService.get(paymentId);
+        PaymentAttempt attempt = getService.getInternal(paymentId);
         if (attempt.getStatus() != PaymentStatus.PENDING) {
             throw new InvalidPaymentStateException("Only a pending attempt can initialize a Stripe PaymentIntent");
         }
@@ -46,7 +46,7 @@ public class CreateStripePaymentIntentService {
 
     @Transactional(propagation = Propagation.NEVER)
     public StripePaymentIntentResult retrieveSucceeded(UUID paymentId) {
-        PaymentAttempt attempt = getService.get(paymentId);
+        PaymentAttempt attempt = getService.getInternal(paymentId);
         if (attempt.getStatus() != PaymentStatus.SUCCEEDED || attempt.getStripePaymentIntentId() == null) {
             throw new InvalidPaymentStateException("A succeeded attempt with an existing intent is required");
         }

@@ -23,6 +23,11 @@ import static org.assertj.core.api.Assertions.assertThat;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
 class CatalogServiceApplicationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
 
     private final int port;
 
@@ -41,11 +46,11 @@ class CatalogServiceApplicationTests {
 
     @Test
     void shouldNotExposeEnvironmentEndpoint() throws Exception {
-        assertThat(get("/actuator/env").statusCode()).isEqualTo(404);
+        assertThat(get("/actuator/env").statusCode()).isEqualTo(403);
     }
 
     private HttpResponse<String> get(String path) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer())
                 .uri(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10))
                 .GET()

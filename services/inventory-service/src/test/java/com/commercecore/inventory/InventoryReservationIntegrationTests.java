@@ -47,6 +47,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class InventoryReservationIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
 
     private static final String PATH = "/api/v1/inventory-reservations";
 
@@ -339,7 +344,7 @@ class InventoryReservationIntegrationTests {
     }
 
     private HttpResponse<String> request(String method, String path, String body) throws IOException, InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer()).uri(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10));
         if (body != null) {
             builder.header("Content-Type", "application/json");

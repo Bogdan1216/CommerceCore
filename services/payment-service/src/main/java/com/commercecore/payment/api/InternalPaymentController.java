@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/internal/v1/payment-attempts")
 public class InternalPaymentController {
-    public record Request(UUID checkoutId, UUID orderId, BigDecimal amount, String currency) { }
+    public record Request(UUID customerId, UUID checkoutId, UUID orderId, BigDecimal amount, String currency) { }
     public record Result(UUID paymentAttemptId, String stripePaymentIntentId, String clientSecret,
                          BigDecimal amount, String currency, PaymentStatus status) {
         @Override
@@ -32,7 +32,7 @@ public class InternalPaymentController {
 
     @PutMapping("/{paymentAttemptId}/stripe-intent")
     public Result initialize(@PathVariable UUID paymentAttemptId, @RequestBody Request request) {
-        InitializeCheckoutPaymentService.Result initialized = service.initialize(paymentAttemptId,
+        InitializeCheckoutPaymentService.Result initialized = service.initialize(request.customerId(), paymentAttemptId,
                 request.checkoutId(), request.orderId(),
                 request.amount(), request.currency());
         PaymentAttempt attempt = initialized.attempt();

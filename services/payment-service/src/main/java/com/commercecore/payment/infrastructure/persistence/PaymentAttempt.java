@@ -20,6 +20,9 @@ import jakarta.persistence.Table;
 @Table(name = "payment_attempts", schema = "payment")
 public class PaymentAttempt {
 
+    @Column(name = "customer_id", nullable = false, updatable = false)
+    private UUID customerId;
+
     @Id
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
@@ -53,11 +56,11 @@ public class PaymentAttempt {
         // Required for JPA field-based hydration.
     }
 
-    public PaymentAttempt(UUID id, UUID orderId, BigDecimal amount, String currency, Instant createdAt, Instant updatedAt) {
-        this(id, null, orderId, amount, currency, createdAt, updatedAt);
+    public PaymentAttempt(UUID customerId, UUID id, UUID orderId, BigDecimal amount, String currency, Instant createdAt, Instant updatedAt) {
+        this(customerId, id, null, orderId, amount, currency, createdAt, updatedAt);
     }
 
-    public PaymentAttempt(UUID id, UUID checkoutId, UUID orderId, BigDecimal amount, String currency,
+    public PaymentAttempt(UUID customerId, UUID id, UUID checkoutId, UUID orderId, BigDecimal amount, String currency,
             Instant createdAt, Instant updatedAt) {
         if (orderId == null) {
             throw new InvalidPaymentInputException("Order ID is required");
@@ -66,6 +69,7 @@ public class PaymentAttempt {
             throw new InvalidPaymentInputException("Currency must contain exactly three uppercase ASCII letters");
         }
         requireExactPositiveAmount(amount);
+        this.customerId = Objects.requireNonNull(customerId, "Customer identity is required");
         this.id = Objects.requireNonNull(id, "id must not be null");
         this.checkoutId = checkoutId;
         this.orderId = orderId;
@@ -122,6 +126,10 @@ public class PaymentAttempt {
         if (status != PaymentStatus.PENDING) {
             throw new InvalidPaymentStateException("Only a pending payment attempt can transition to a terminal state");
         }
+    }
+
+    public UUID getCustomerId() {
+        return customerId;
     }
 
     public UUID getId() {

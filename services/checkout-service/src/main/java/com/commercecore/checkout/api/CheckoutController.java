@@ -3,11 +3,13 @@ package com.commercecore.checkout.api;
 import java.net.URI;
 import java.util.UUID;
 
-import com.commercecore.checkout.application.InitiateCheckoutService;
 import com.commercecore.checkout.application.GetCheckoutService;
+import com.commercecore.checkout.application.InitiateCheckoutService;
 import com.commercecore.checkout.domain.CheckoutSession;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -29,8 +31,10 @@ public class CheckoutController {
 
     @PostMapping
     public ResponseEntity<CheckoutInitiationResponse> initiate(
-            @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody CheckoutRequest request) {
-        InitiateCheckoutService.Result result = initiator.initiate(key, request.cartId());
+            @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody CheckoutRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        InitiateCheckoutService.Result result = initiator.initiate(key, request.cartId(),
+                UUID.fromString(jwt.getSubject()), jwt.getTokenValue());
         CheckoutSession session = result.session();
         CheckoutInitiationResponse response = new CheckoutInitiationResponse(session.id(), session.cartId(),
                 session.orderId(), session.paymentAttemptId(), result.payment().stripePaymentIntentId(),
@@ -40,8 +44,8 @@ public class CheckoutController {
     }
 
     @GetMapping("/{checkoutId}")
-    public CheckoutResponse get(@PathVariable UUID checkoutId) {
-        CheckoutSession session = reader.get(checkoutId);
+    public CheckoutResponse get(@PathVariable UUID checkoutId, @AuthenticationPrincipal Jwt jwt) {
+        CheckoutSession session = reader.getForCustomer(checkoutId, UUID.fromString(jwt.getSubject()));
         return new CheckoutResponse(session.id(), session.cartId(), session.orderId(), session.paymentAttemptId(),
                 session.amount(), session.currency(), session.status(), session.createdAt(), session.updatedAt());
     }

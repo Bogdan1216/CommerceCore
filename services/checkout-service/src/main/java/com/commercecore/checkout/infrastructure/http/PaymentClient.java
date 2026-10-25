@@ -12,7 +12,7 @@ import org.springframework.web.client.RestClientException;
 
 @Component
 public class PaymentClient {
-    public record Request(UUID checkoutId, UUID orderId, BigDecimal amount, String currency) { }
+    public record Request(UUID customerId, UUID checkoutId, UUID orderId, BigDecimal amount, String currency) { }
     public record Result(UUID paymentAttemptId, String stripePaymentIntentId, String clientSecret,
                          BigDecimal amount, String currency, String status) {
         @Override
@@ -29,7 +29,7 @@ public class PaymentClient {
     public Result initialize(CheckoutSession session) {
         try {
             Result result = client.put().uri("/internal/v1/payment-attempts/{id}/stripe-intent", session.paymentAttemptId())
-                    .body(new Request(session.id(), session.orderId(), session.amount(), session.currency()))
+                    .body(new Request(session.customerId(), session.id(), session.orderId(), session.amount(), session.currency()))
                     .retrieve().body(Result.class);
             if (result == null || !session.paymentAttemptId().equals(result.paymentAttemptId())
                     || result.amount() == null || session.amount().compareTo(result.amount()) != 0

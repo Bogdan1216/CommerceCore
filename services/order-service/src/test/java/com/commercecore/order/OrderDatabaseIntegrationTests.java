@@ -47,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 class OrderDatabaseIntegrationTests {
 
+
     @Container
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -82,7 +83,7 @@ class OrderDatabaseIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL ");
         assertThat(jdbcTemplate.queryForList("""
                 SELECT version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank
-                """, String.class)).containsExactly("1", "2", "3", "4");
+                """, String.class)).containsExactly("1", "2", "3", "4", "5");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('orders.orders')::text", String.class))
                 .isEqualTo("orders.orders");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('orders.order_items')::text", String.class))
@@ -92,7 +93,7 @@ class OrderDatabaseIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM information_schema.columns
                 WHERE table_schema = 'orders' AND table_name IN ('orders', 'order_items') AND is_nullable = 'NO'
-                """, Long.class)).isEqualTo(12);
+                """, Long.class)).isEqualTo(13);
     }
 
     @ParameterizedTest
@@ -118,8 +119,8 @@ class OrderDatabaseIntegrationTests {
     @ValueSource(strings = {"eur", "EU", "E1R"})
     void shouldRejectInvalidDatabaseCurrency(String currency) {
         assertThatThrownBy(() -> jdbcTemplate.update("""
-                INSERT INTO orders.orders (id, status, currency) VALUES (?, 'CREATED', ?)
-                """, UUID.randomUUID(), currency)).isInstanceOf(DataIntegrityViolationException.class);
+                INSERT INTO orders.orders (customer_id, id, status, currency) VALUES (?, ?, 'CREATED', ?)
+                """, TestIdentity.CUSTOMER, UUID.randomUUID(), currency)).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(orderRepository.count()).isZero();
     }
 
@@ -162,8 +163,8 @@ class OrderDatabaseIntegrationTests {
         UUID productId = UUID.randomUUID();
         CreateOrderItemCommand snapshot = new CreateOrderItemCommand(productId, " Original product ", new BigDecimal("10.5000"), 2);
 
-        Order created = createOrderService.create(new CreateOrderCommand("RON", List.of(snapshot)));
-        Order loaded = getOrderService.get(created.getId());
+        Order created = createOrderService.create(new CreateOrderCommand(TestIdentity.CUSTOMER, "RON", List.of(snapshot)));
+        Order loaded = getOrderService.getInternal(created.getId());
 
         assertThat(loaded.getId()).isNotNull();
         assertThat(loaded.getStatus()).isEqualTo(OrderStatus.CREATED);
@@ -187,11 +188,11 @@ class OrderDatabaseIntegrationTests {
         List<CreateOrderItemCommand> submitted = new ArrayList<>(List.of(
                 new CreateOrderItemCommand(UUID.randomUUID(), "First", new BigDecimal("10.50"), 2),
                 new CreateOrderItemCommand(UUID.randomUUID(), "Second", new BigDecimal("3.25"), 4)));
-        CreateOrderCommand command = new CreateOrderCommand("EUR", submitted);
+        CreateOrderCommand command = new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", submitted);
         submitted.clear();
 
         Order order = createOrderService.create(command);
-        Order loaded = getOrderService.get(order.getId());
+        Order loaded = getOrderService.getInternal(order.getId());
 
         assertThat(loaded.getItems()).hasSize(2);
         assertThat(loaded.getItems()).extracting(OrderItem::getLineTotal)
@@ -205,13 +206,13 @@ class OrderDatabaseIntegrationTests {
 
     @Test
     void shouldAllowZeroPriceAndExactlyRepresentableTrailingZeroes() {
-        Order free = createOrderService.create(new CreateOrderCommand("USD", List.of(
+        Order free = createOrderService.create(new CreateOrderCommand(TestIdentity.CUSTOMER, "USD", List.of(
                 new CreateOrderItemCommand(UUID.randomUUID(), "Free", BigDecimal.ZERO, 1))));
-        Order precise = createOrderService.create(new CreateOrderCommand("EUR", List.of(
+        Order precise = createOrderService.create(new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", List.of(
                 new CreateOrderItemCommand(UUID.randomUUID(), "Precise", new BigDecimal("0.12340"), 3))));
 
-        assertThat(getOrderService.get(free.getId()).getTotalAmount()).isEqualByComparingTo(BigDecimal.ZERO);
-        assertThat(getOrderService.get(precise.getId()).getTotalAmount()).isEqualByComparingTo("0.3702");
+        assertThat(getOrderService.getInternal(free.getId()).getTotalAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(getOrderService.getInternal(precise.getId()).getTotalAmount()).isEqualByComparingTo("0.3702");
     }
 
     @ParameterizedTest
@@ -228,13 +229,13 @@ class OrderDatabaseIntegrationTests {
         CreateOrderItemCommand valid = new CreateOrderItemCommand(productId, "Product", BigDecimal.ONE, 1);
         List<Arguments> cases = new ArrayList<>();
         cases.add(Arguments.of((Object) null));
-        cases.add(Arguments.of(new CreateOrderCommand("EUR", null)));
-        cases.add(Arguments.of(new CreateOrderCommand("EUR", List.of())));
-        cases.add(Arguments.of(new CreateOrderCommand("EUR", Arrays.asList(valid, null))));
+        cases.add(Arguments.of(new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", null)));
+        cases.add(Arguments.of(new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", List.of())));
+        cases.add(Arguments.of(new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", Arrays.asList(valid, null))));
         for (String currency : Arrays.asList(null, "", " ", "eur", "EU", "EURO", "E1R")) {
-            cases.add(Arguments.of(new CreateOrderCommand(currency, List.of(valid))));
+            cases.add(Arguments.of(new CreateOrderCommand(TestIdentity.CUSTOMER, currency, List.of(valid))));
         }
-        cases.add(Arguments.of(new CreateOrderCommand("EUR", List.of(valid, valid))));
+        cases.add(Arguments.of(new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", List.of(valid, valid))));
         List<CreateOrderItemCommand> invalidItems = List.of(
                 new CreateOrderItemCommand(null, "Product", BigDecimal.ONE, 1),
                 new CreateOrderItemCommand(UUID.randomUUID(), null, BigDecimal.ONE, 1),
@@ -247,7 +248,7 @@ class OrderDatabaseIntegrationTests {
                 new CreateOrderItemCommand(UUID.randomUUID(), "Product", BigDecimal.ONE, 0),
                 new CreateOrderItemCommand(UUID.randomUUID(), "Product", BigDecimal.ONE, -1));
         for (CreateOrderItemCommand invalid : invalidItems) {
-            cases.add(Arguments.of(new CreateOrderCommand("EUR", List.of(valid, invalid))));
+            cases.add(Arguments.of(new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", List.of(valid, invalid))));
         }
         return cases.stream();
     }
@@ -263,7 +264,7 @@ class OrderDatabaseIntegrationTests {
         Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         statistics.clear();
 
-        Order loaded = getOrderService.get(orderId);
+        Order loaded = getOrderService.getInternal(orderId);
 
         assertThat(loaded.getItems()).extracting(OrderItem::getId).containsExactly(first, second);
         assertThat(loaded.getTotalAmount()).isEqualByComparingTo("2");
@@ -276,16 +277,16 @@ class OrderDatabaseIntegrationTests {
         UUID missing = UUID.randomUUID();
         assertThatThrownBy(() -> {
             if (operation.equals("get")) {
-                getOrderService.get(missing);
+                getOrderService.getInternal(missing);
             } else {
-                cancelOrderService.cancel(missing);
+                cancelOrderService.cancel(missing, TestIdentity.CUSTOMER);
             }
         }).isInstanceOf(OrderNotFoundException.class).hasMessageContaining(missing.toString());
         assertThatThrownBy(() -> {
             if (operation.equals("get")) {
-                getOrderService.get(null);
+                getOrderService.getInternal(null);
             } else {
-                cancelOrderService.cancel(null);
+                cancelOrderService.cancel(null, TestIdentity.CUSTOMER);
             }
         }).isInstanceOf(InvalidOrderInputException.class);
     }
@@ -294,21 +295,21 @@ class OrderDatabaseIntegrationTests {
     void shouldCancelOnceWithoutChangingCommercialSnapshots() {
         UUID orderId = createSingleItemOrder().getId();
         jdbcTemplate.update("UPDATE orders.orders SET updated_at = '2026-01-01T00:00:00Z' WHERE id = ?", orderId);
-        Order before = getOrderService.get(orderId);
+        Order before = getOrderService.getInternal(orderId);
 
-        Order cancelled = cancelOrderService.cancel(orderId);
+        Order cancelled = cancelOrderService.cancel(orderId, TestIdentity.CUSTOMER);
 
         assertThat(cancelled.getStatus()).isEqualTo(OrderStatus.CANCELLED);
-        Order persisted = getOrderService.get(orderId);
+        Order persisted = getOrderService.getInternal(orderId);
         assertThat(persisted.getId()).isEqualTo(before.getId());
         assertThat(persisted.getCurrency()).isEqualTo(before.getCurrency());
         assertThat(persisted.getCreatedAt()).isEqualTo(before.getCreatedAt());
         assertThat(persisted.getUpdatedAt()).isAfter(before.getUpdatedAt());
         assertSameSnapshots(persisted, before);
 
-        assertThatThrownBy(() -> cancelOrderService.cancel(orderId)).isInstanceOf(InvalidOrderStateException.class);
+        assertThatThrownBy(() -> cancelOrderService.cancel(orderId, TestIdentity.CUSTOMER)).isInstanceOf(InvalidOrderStateException.class);
 
-        Order afterRejectedCancellation = getOrderService.get(orderId);
+        Order afterRejectedCancellation = getOrderService.getInternal(orderId);
         assertThat(afterRejectedCancellation.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(afterRejectedCancellation.getUpdatedAt()).isEqualTo(persisted.getUpdatedAt());
         assertSameSnapshots(afterRejectedCancellation, persisted);
@@ -321,7 +322,7 @@ class OrderDatabaseIntegrationTests {
     }
 
     private Order createSingleItemOrder() {
-        return createOrderService.create(new CreateOrderCommand("EUR", List.of(
+        return createOrderService.create(new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", List.of(
                 new CreateOrderItemCommand(UUID.randomUUID(), "Product", new BigDecimal("10.50"), 2))));
     }
 

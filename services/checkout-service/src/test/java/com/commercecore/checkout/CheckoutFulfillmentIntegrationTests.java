@@ -58,6 +58,11 @@ import static org.mockito.Mockito.verify;
 @Timeout(90)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CheckoutFulfillmentIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
     @Container @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
@@ -98,7 +103,7 @@ class CheckoutFulfillmentIntegrationTests {
         paid.set(false);
         failOnce.set(false);
         lostResponse = null;
-        CheckoutSession created = store.createOrLoad("fulfill", UUID.randomUUID());
+        CheckoutSession created = store.createOrLoad("fulfill", UUID.randomUUID(), TestIdentity.CUSTOMER);
         List<CheckoutLine> lines = List.of(
                 new CheckoutLine(UUID.randomUUID(), UUID.fromString("80000000-0000-0000-0000-000000000002"),
                         "Second", BigDecimal.ONE, 1, UUID.randomUUID()),

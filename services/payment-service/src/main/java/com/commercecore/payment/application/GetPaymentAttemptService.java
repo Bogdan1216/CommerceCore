@@ -18,7 +18,16 @@ public class GetPaymentAttemptService {
     }
 
     @Transactional(readOnly = true)
-    public PaymentAttempt get(UUID paymentId) {
+    public PaymentAttempt getForCustomer(UUID paymentId, UUID customerId) {
+        PaymentAttempt attempt = getInternal(paymentId);
+        if (!attempt.getCustomerId().equals(customerId)) {
+            throw new PaymentAttemptNotFoundException(paymentId);
+        }
+        return attempt;
+    }
+
+    @Transactional(readOnly = true)
+    public PaymentAttempt getInternal(UUID paymentId) {
         if (paymentId == null) {
             throw new InvalidPaymentInputException("Payment ID is required");
         }

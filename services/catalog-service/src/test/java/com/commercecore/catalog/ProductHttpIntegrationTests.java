@@ -35,6 +35,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ProductHttpIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
 
     private static final String VALID_REQUEST = """
             {"categoryId":"CATEGORY_ID","sku":" Book-SKU ","name":" Java Book ",
@@ -419,7 +424,7 @@ class ProductHttpIntegrationTests {
     }
 
     private HttpResponse<String> delete(String id) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer())
                 .uri(URI.create("http://localhost:" + port + "/api/v1/products/" + id))
                 .timeout(Duration.ofSeconds(10))
                 .DELETE()
@@ -444,7 +449,7 @@ class ProductHttpIntegrationTests {
     }
 
     private HttpResponse<String> put(String id, String body) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer())
                 .uri(URI.create("http://localhost:" + port + "/api/v1/products/" + id))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")
@@ -467,7 +472,7 @@ class ProductHttpIntegrationTests {
     }
 
     private HttpResponse<String> getPath(String path) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer())
                 .uri(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10))
                 .GET()
@@ -492,7 +497,7 @@ class ProductHttpIntegrationTests {
     }
 
     private HttpResponse<String> post(String body) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder()
+        HttpRequest request = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer())
                 .uri(URI.create("http://localhost:" + port + "/api/v1/products"))
                 .timeout(Duration.ofSeconds(10))
                 .header("Content-Type", "application/json")

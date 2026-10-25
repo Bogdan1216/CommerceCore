@@ -24,7 +24,7 @@ public class EnsureOrderService {
 
     @Transactional
     public Order ensure(UUID orderId, UUID checkoutId, CreateOrderCommand command) {
-        if (orderId == null || checkoutId == null || command == null || command.items() == null) {
+        if (orderId == null || checkoutId == null || command == null || command.customerId() == null || command.items() == null) {
             throw new InvalidOrderInputException("Order identity, checkout identity and snapshots are required");
         }
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", row -> { }, "checkout:" + checkoutId);
@@ -37,7 +37,8 @@ public class EnsureOrderService {
         if (existing == null) {
             return creator.create(orderId, checkoutId, command);
         }
-        boolean same = Objects.equals(existing.getCheckoutId(), checkoutId)
+        boolean same = existing.getCustomerId().equals(command.customerId())
+                && Objects.equals(existing.getCheckoutId(), checkoutId)
                 && existing.getCurrency().equals(command.currency())
                 && existing.getItems().size() == command.items().size()
                 && command.items().stream().allMatch(request -> request != null

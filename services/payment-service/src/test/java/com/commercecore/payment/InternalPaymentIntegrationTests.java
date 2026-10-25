@@ -47,6 +47,11 @@ import static org.mockito.Mockito.when;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class InternalPaymentIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
     @Container
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -105,9 +110,9 @@ class InternalPaymentIntegrationTests {
         assertThat(JsonPath.<String>read(first.body(), "$.paymentAttemptId")).isEqualTo(paymentId.toString());
         assertThat(JsonPath.<String>read(first.body(), "$.stripePaymentIntentId")).isEqualTo("pi_internalTest");
         assertThat(JsonPath.<String>read(first.body(), "$.clientSecret")).isEqualTo("test-only-client-token");
-        PaymentAttempt before = reader.get(paymentId);
+        PaymentAttempt before = reader.getInternal(paymentId);
         assertThat(put(body(checkoutId, orderId, "12.3400", "RON")).statusCode()).isEqualTo(200);
-        PaymentAttempt after = reader.get(paymentId);
+        PaymentAttempt after = reader.getInternal(paymentId);
         assertThat(after.getCheckoutId()).isEqualTo(checkoutId);
         assertThat(after.getOrderId()).isEqualTo(orderId);
         assertThat(after.getAmount()).isEqualByComparingTo("12.34");
@@ -147,13 +152,13 @@ class InternalPaymentIntegrationTests {
         assertThat(JsonPath.<String>read(one.body(), "$.stripePaymentIntentId"))
                 .isEqualTo(JsonPath.read(two.body(), "$.stripePaymentIntentId"));
         assertThat(attempts.count()).isEqualTo(1);
-        assertThat(reader.get(paymentId).getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(reader.getInternal(paymentId).getStatus()).isEqualTo(PaymentStatus.PENDING);
     }
 
     @Test
     void shouldRejectOldUnlinkedAttemptsBeforeProviderIdempotencyCanExpire() throws Exception {
         Instant createdAt = Instant.now().minus(Duration.ofHours(25));
-        attempts.saveAndFlush(new PaymentAttempt(paymentId, checkoutId, orderId, new BigDecimal("12.34"),
+        attempts.saveAndFlush(new PaymentAttempt(TestIdentity.CUSTOMER, paymentId, checkoutId, orderId, new BigDecimal("12.34"),
                 "RON", createdAt, createdAt));
         HttpResponse<String> response = put(body(checkoutId, orderId, "12.34", "RON"));
         assertThat(response.statusCode()).isEqualTo(409);
@@ -161,7 +166,7 @@ class InternalPaymentIntegrationTests {
         verify(gateway, never()).create(any());
         verify(gateway, never()).retrieve(any());
         assertThat(attempts.count()).isEqualTo(1);
-        assertThat(reader.get(paymentId).getStripePaymentIntentId()).isNull();
+        assertThat(reader.getInternal(paymentId).getStripePaymentIntentId()).isNull();
     }
 
     private HttpResponse<String> uncheckedPut(String request) {
@@ -178,7 +183,7 @@ class InternalPaymentIntegrationTests {
     @Test
     void shouldRecoverLostInitializationResponseAfterVerifiedPaymentSuccessWithoutAnotherIntent() throws Exception {
         assertThat(put(body(checkoutId, orderId, "12.34", "RON")).statusCode()).isEqualTo(200);
-        PaymentAttempt linked = reader.get(paymentId);
+        PaymentAttempt linked = reader.getInternal(paymentId);
         // This fixture establishes terminal truth; verified webhook/outbox atomicity is tested separately.
         jdbc.update("UPDATE payment.payment_attempts SET status = 'SUCCEEDED' WHERE id = ?", paymentId);
         HttpResponse<String> recovered = put(body(checkoutId, orderId, "12.34", "RON"));
@@ -187,11 +192,11 @@ class InternalPaymentIntegrationTests {
         assertThat(JsonPath.<String>read(recovered.body(), "$.stripePaymentIntentId")).isEqualTo(linked.getStripePaymentIntentId());
         verify(gateway, times(1)).create(any());
         verify(gateway, times(1)).retrieve(linked.getStripePaymentIntentId());
-        assertThat(reader.get(paymentId).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(reader.getInternal(paymentId).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
     }
 
     private String body(UUID checkout, UUID order, String amount, String currency) {
-        return "{\"checkoutId\":\"" + checkout + "\",\"orderId\":\"" + order
+        return "{\"customerId\":\"" + TestIdentity.CUSTOMER + "\",\"checkoutId\":\"" + checkout + "\",\"orderId\":\"" + order
                 + "\",\"amount\":" + amount + ",\"currency\":\"" + currency + "\"}";
     }
 

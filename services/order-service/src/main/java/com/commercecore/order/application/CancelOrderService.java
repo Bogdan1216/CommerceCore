@@ -20,13 +20,16 @@ public class CancelOrderService {
     }
 
     @Transactional
-    public Order cancel(UUID orderId) {
+    public Order cancel(UUID orderId, UUID customerId) {
         if (orderId == null) {
             throw new InvalidOrderInputException("Order ID is required");
         }
         Order order = orderRepository.findByIdForUpdate(orderId).orElseThrow(() -> new OrderNotFoundException(orderId));
+        if (!order.getCustomerId().equals(customerId)) {
+            throw new OrderNotFoundException(orderId);
+        }
         order.cancel();
         orderRepository.saveAndFlush(order);
-        return getOrderService.get(orderId);
+        return getOrderService.getInternal(orderId);
     }
 }

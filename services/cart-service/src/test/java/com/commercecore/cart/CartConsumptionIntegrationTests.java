@@ -39,6 +39,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Timeout(60)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CartConsumptionIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
     @Container @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
 
@@ -70,12 +75,12 @@ class CartConsumptionIntegrationTests {
     void setup() {
         jdbc.update("DELETE FROM cart.cart_consumptions");
         jdbc.update("DELETE FROM cart.carts");
-        cart = creator.create().getId();
+        cart = creator.create(TestIdentity.CUSTOMER).getId();
         checkout = UUID.randomUUID();
         product = UUID.randomUUID();
         unrelated = UUID.randomUUID();
-        add.add(new AddCartItemCommand(cart, product, 3));
-        add.add(new AddCartItemCommand(cart, unrelated, 1));
+        add.add(new AddCartItemCommand(cart, product, 3), TestIdentity.CUSTOMER);
+        add.add(new AddCartItemCommand(cart, unrelated, 1), TestIdentity.CUSTOMER);
     }
 
     @Test
@@ -91,7 +96,7 @@ class CartConsumptionIntegrationTests {
     @Test
     void shouldRemoveExactlyConsumedLineWithoutClearingOtherProducts() {
         assertThat(consume(cart, checkout, product, 3).statusCode()).isEqualTo(204);
-        assertThat(reader.get(cart).getItems()).extracting(CartItem::getProductId).containsExactly(unrelated);
+        assertThat(reader.getInternal(cart).getItems()).extracting(CartItem::getProductId).containsExactly(unrelated);
     }
 
     @Test
@@ -102,14 +107,14 @@ class CartConsumptionIntegrationTests {
         service.consume(cart, checkout, lines);
         service.consume(cart, checkout, List.of(lines.get(1), lines.get(0)));
         assertThat(quantity(product)).isEqualTo(1);
-        assertThat(reader.get(cart).getItems()).hasSize(1);
+        assertThat(reader.getInternal(cart).getItems()).hasSize(1);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"quantity", "cart"})
     void shouldRejectConflictingConsumptionIdentity(String mismatch) {
         consume(cart, checkout, product, 2);
-        UUID requestedCart = mismatch.equals("cart") ? creator.create().getId() : cart;
+        UUID requestedCart = mismatch.equals("cart") ? creator.create(TestIdentity.CUSTOMER).getId() : cart;
         assertThat(consume(requestedCart, checkout, product, mismatch.equals("quantity") ? 1 : 2).statusCode()).isEqualTo(409);
         assertThat(quantity(product)).isEqualTo(1);
     }
@@ -165,7 +170,7 @@ class CartConsumptionIntegrationTests {
             lock.setAutoCommit(false);
             statement.setObject(1, cart);
             statement.executeQuery().close();
-            CompletableFuture<?> addition = CompletableFuture.runAsync(() -> add.add(new AddCartItemCommand(cart, product, 1)));
+            CompletableFuture<?> addition = CompletableFuture.runAsync(() -> add.add(new AddCartItemCommand(cart, product, 1), TestIdentity.CUSTOMER));
             CompletableFuture<HttpResponse<String>> consumption =
                     CompletableFuture.supplyAsync(() -> consume(cart, checkout, product, 2));
             awaitBlockedRequests();
@@ -178,7 +183,7 @@ class CartConsumptionIntegrationTests {
     }
 
     private int quantity(UUID productId) {
-        return reader.get(cart).getItems().stream().filter(line -> line.getProductId().equals(productId))
+        return reader.getInternal(cart).getItems().stream().filter(line -> line.getProductId().equals(productId))
                 .mapToInt(CartItem::getQuantity).findFirst().orElse(0);
     }
 

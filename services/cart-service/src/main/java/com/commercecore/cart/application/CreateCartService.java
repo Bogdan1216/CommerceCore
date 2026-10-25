@@ -18,8 +18,11 @@ public class CreateCartService {
     }
 
     @Transactional
-    public Cart create() {
+    public Cart create(UUID ownerUserId) {
+        if (ownerUserId == null) {
+            throw new InvalidCartInputException("Authenticated customer is required");
+        }
         Instant now = Instant.now();
-        return cartRepository.saveAndFlush(new Cart(UUID.randomUUID(), now, now));
+        return cartRepository.saveAndFlush(new Cart(ownerUserId, UUID.randomUUID(), now, now));
     }
 }

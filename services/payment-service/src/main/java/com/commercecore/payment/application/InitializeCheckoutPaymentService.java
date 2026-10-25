@@ -7,8 +7,8 @@ import java.util.UUID;
 
 import com.commercecore.payment.application.stripe.CreateStripePaymentIntentService;
 import com.commercecore.payment.application.stripe.StripePaymentIntentResult;
-import com.commercecore.payment.infrastructure.persistence.PaymentAttempt;
 import com.commercecore.payment.domain.PaymentStatus;
+import com.commercecore.payment.infrastructure.persistence.PaymentAttempt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,8 +34,8 @@ public class InitializeCheckoutPaymentService {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    public Result initialize(UUID paymentId, UUID checkoutId, UUID orderId, BigDecimal amount, String currency) {
-        PaymentAttempt attempt = attempts.ensure(paymentId, checkoutId, orderId, amount, currency);
+    public Result initialize(UUID customerId, UUID paymentId, UUID checkoutId, UUID orderId, BigDecimal amount, String currency) {
+        PaymentAttempt attempt = attempts.ensure(customerId, paymentId, checkoutId, orderId, amount, currency);
         // Stripe may prune idempotency keys after 24 hours; an unlinked outcome is then ambiguous.
         if (attempt.getStripePaymentIntentId() == null
                 && !attempt.getCreatedAt().isAfter(Instant.now().minus(Duration.ofHours(24)))) {
@@ -43,6 +43,6 @@ public class InitializeCheckoutPaymentService {
         }
         StripePaymentIntentResult intent = attempt.getStatus() == PaymentStatus.SUCCEEDED
                 ? intents.retrieveSucceeded(paymentId) : intents.create(paymentId);
-        return new Result(reader.get(paymentId), intent);
+        return new Result(reader.getInternal(paymentId), intent);
     }
 }

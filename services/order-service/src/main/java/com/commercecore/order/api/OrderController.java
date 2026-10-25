@@ -5,6 +5,8 @@ import java.util.UUID;
 import com.commercecore.order.application.CancelOrderService;
 import com.commercecore.order.application.GetOrderService;
 import com.commercecore.order.infrastructure.persistence.Order;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,13 +26,13 @@ public class OrderController {
     }
 
     @GetMapping("/{orderId}")
-    public OrderResponse get(@PathVariable("orderId") UUID orderId) {
-        return toResponse(getOrderService.get(orderId));
+    public OrderResponse get(@PathVariable("orderId") UUID orderId, @AuthenticationPrincipal Jwt jwt) {
+        return toResponse(getOrderService.getForCustomer(orderId, UUID.fromString(jwt.getSubject())));
     }
 
     @PostMapping("/{orderId}/cancel")
-    public OrderResponse cancel(@PathVariable("orderId") UUID orderId) {
-        return toResponse(cancelOrderService.cancel(orderId));
+    public OrderResponse cancel(@PathVariable("orderId") UUID orderId, @AuthenticationPrincipal Jwt jwt) {
+        return toResponse(cancelOrderService.cancel(orderId, UUID.fromString(jwt.getSubject())));
     }
 
     private OrderResponse toResponse(Order order) {

@@ -39,6 +39,11 @@ import static org.assertj.core.api.Assertions.within;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class OrderHttpIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
 
     private static final String PATH = "/api/v1/orders";
 
@@ -68,7 +73,7 @@ class OrderHttpIntegrationTests {
     @Test
     void shouldExposePersistedCommercialSnapshotsAndDerivedTotals() throws IOException, InterruptedException {
         Order created = createOrder();
-        Order expected = getOrderService.get(created.getId());
+        Order expected = getOrderService.getInternal(created.getId());
 
         HttpResponse<String> response = request("GET", PATH + "/" + created.getId(), null);
 
@@ -84,12 +89,12 @@ class OrderHttpIntegrationTests {
             throws IOException, InterruptedException {
         UUID orderId = createOrder().getId();
         jdbcTemplate.update("UPDATE orders.orders SET updated_at = '2026-01-01T00:00:00Z' WHERE id = ?", orderId);
-        Order before = getOrderService.get(orderId);
+        Order before = getOrderService.getInternal(orderId);
 
         HttpResponse<String> cancelled = request("POST", PATH + "/" + orderId + "/cancel", null);
 
         assertThat(cancelled.statusCode()).isEqualTo(200);
-        Order persisted = getOrderService.get(orderId);
+        Order persisted = getOrderService.getInternal(orderId);
         assertOrderResponse(cancelled, persisted);
         assertThat(JsonPath.<String>read(cancelled.body(), "$.status")).isEqualTo("CANCELLED");
         assertThat(persisted.getStatus()).isEqualTo(OrderStatus.CANCELLED);
@@ -100,7 +105,7 @@ class OrderHttpIntegrationTests {
 
         assertProblem(request("POST", PATH + "/" + orderId + "/cancel", null), 409, "Invalid order state");
 
-        assertThat(getOrderService.get(orderId).getUpdatedAt()).isEqualTo(persisted.getUpdatedAt());
+        assertThat(getOrderService.getInternal(orderId).getUpdatedAt()).isEqualTo(persisted.getUpdatedAt());
     }
 
     @ParameterizedTest
@@ -165,13 +170,13 @@ class OrderHttpIntegrationTests {
     }
 
     private Order createOrder() {
-        return createOrderService.create(new CreateOrderCommand("EUR", List.of(
+        return createOrderService.create(new CreateOrderCommand(TestIdentity.CUSTOMER, "EUR", List.of(
                 new CreateOrderItemCommand(UUID.randomUUID(), "First product", new BigDecimal("10.50"), 2),
                 new CreateOrderItemCommand(UUID.randomUUID(), "Second product", new BigDecimal("3.25"), 4))));
     }
 
     private HttpResponse<String> request(String method, String path, String body) throws IOException, InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder().uri(URI.create("http://localhost:" + port + path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder().header("Authorization", TestIdentity.bearer()).uri(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(10));
         if (body != null) {
             builder.header("Content-Type", "application/json");

@@ -20,11 +20,11 @@ public class CreatePaymentAttemptService {
 
     @Transactional
     public PaymentAttempt create(CreatePaymentAttemptCommand command) {
-        if (command == null) {
+        if (command == null || command.customerId() == null) {
             throw new InvalidPaymentInputException("Payment attempt command is required");
         }
         Instant now = Instant.now();
-        return paymentAttemptRepository.saveAndFlush(new PaymentAttempt(UUID.randomUUID(), command.orderId(),
+        return paymentAttemptRepository.saveAndFlush(new PaymentAttempt(command.customerId(), UUID.randomUUID(), command.orderId(),
                 command.amount(), command.currency(), now, now));
     }
 }

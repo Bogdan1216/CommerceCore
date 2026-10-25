@@ -30,8 +30,8 @@ public class CheckoutPlanner {
         this.catalog = catalog;
     }
 
-    public Plan plan(UUID cartId) {
-        CartClient.Cart cart = carts.get(cartId);
+    public Plan plan(UUID cartId, String bearerToken) {
+        CartClient.Cart cart = carts.get(cartId, bearerToken);
         if (cart.items().isEmpty()) {
             throw new CheckoutConflictException("An empty cart cannot be checked out");
         }

@@ -74,6 +74,11 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.datasource.hikari.connection-init-sql=SET statement_timeout TO '15s'")
 class StripePaymentIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
 
     private static final String SECRET = StripeTestEvents.newSecret();
     private static final String PATH = "/api/v1/payments/stripe/webhook";
@@ -149,7 +154,7 @@ class StripePaymentIntegrationTests {
         assertThat(request.getValue().idempotencyKey()).isEqualTo("commercecore-payment-attempt-" + attempt.getId());
         assertThat(first.clientSecret()).isNotBlank();
         assertThat(first.toString()).doesNotContain(first.clientSecret());
-        PaymentAttempt persisted = getAttempt.get(attempt.getId());
+        PaymentAttempt persisted = getAttempt.getInternal(attempt.getId());
         assertThat(persisted.getStripePaymentIntentId()).isEqualTo(first.stripePaymentIntentId());
         assertThat(persisted.getStatus()).isEqualTo(PaymentStatus.PENDING);
         assertThat(jdbcTemplate.queryForList("""
@@ -165,7 +170,7 @@ class StripePaymentIntegrationTests {
         assertThat(reused.stripePaymentIntentId()).isEqualTo(first.stripePaymentIntentId());
         verify(gateway, times(1)).create(any());
         verify(gateway).retrieve(first.stripePaymentIntentId());
-        assertThat(getAttempt.get(attempt.getId())).usingRecursiveComparison().isEqualTo(persisted);
+        assertThat(getAttempt.getInternal(attempt.getId())).usingRecursiveComparison().isEqualTo(persisted);
     }
 
     @Test
@@ -176,7 +181,7 @@ class StripePaymentIntegrationTests {
                 """);
         try {
             assertThatThrownBy(() -> createIntent.create(attempt.getId())).isInstanceOf(DataIntegrityViolationException.class);
-            assertThat(getAttempt.get(attempt.getId()).getStripePaymentIntentId()).isNull();
+            assertThat(getAttempt.getInternal(attempt.getId()).getStripePaymentIntentId()).isNull();
         } finally {
             jdbcTemplate.execute("ALTER TABLE payment.payment_attempts DROP CONSTRAINT test_reject_attachment");
         }
@@ -187,7 +192,7 @@ class StripePaymentIntegrationTests {
         verify(gateway, times(2)).create(requests.capture());
         assertThat(requests.getAllValues().get(0)).isEqualTo(requests.getAllValues().get(1));
         assertThat(recovered.stripePaymentIntentId()).isEqualTo("pi_" + attempt.getId());
-        assertThat(getAttempt.get(attempt.getId()).getStripePaymentIntentId()).isEqualTo(recovered.stripePaymentIntentId());
+        assertThat(getAttempt.getInternal(attempt.getId()).getStripePaymentIntentId()).isEqualTo(recovered.stripePaymentIntentId());
     }
 
     @Test
@@ -210,13 +215,13 @@ class StripePaymentIntegrationTests {
     void shouldKeepProviderIdentityImmutableAndUnique() {
         PaymentAttempt attempt = pending();
         String id = createIntent.create(attempt.getId()).stripePaymentIntentId();
-        PaymentAttempt loaded = getAttempt.get(attempt.getId());
+        PaymentAttempt loaded = getAttempt.getInternal(attempt.getId());
         loaded.attachStripePaymentIntent(id);
         assertThatThrownBy(() -> loaded.attachStripePaymentIntent("pi_different")).isInstanceOf(InvalidPaymentStateException.class);
         PaymentAttempt other = pending();
         assertThatThrownBy(() -> jdbcTemplate.update("UPDATE payment.payment_attempts SET stripe_payment_intent_id = ? WHERE id = ?",
                 id, other.getId())).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(getAttempt.get(other.getId()).getStripePaymentIntentId()).isNull();
+        assertThat(getAttempt.getInternal(other.getId()).getStripePaymentIntentId()).isNull();
     }
 
     @ParameterizedTest
@@ -227,16 +232,16 @@ class StripePaymentIntegrationTests {
         JsonObject event = event(attempt, type);
 
         assertThat(post(event).statusCode()).isEqualTo(200);
-        PaymentAttempt once = getAttempt.get(attempt.getId());
+        PaymentAttempt once = getAttempt.getInternal(attempt.getId());
         assertThat(once.getStatus()).isEqualTo(status);
         assertThat(once.getStripePaymentIntentId()).isEqualTo("pi_" + attempt.getId());
         assertThat(post(event).statusCode()).isEqualTo(200);
-        assertThat(getAttempt.get(attempt.getId())).usingRecursiveComparison().isEqualTo(once);
+        assertThat(getAttempt.getInternal(attempt.getId())).usingRecursiveComparison().isEqualTo(once);
         assertThat(events.count()).isEqualTo(1);
         String conflicting = status == PaymentStatus.FAILED ? "payment_intent.succeeded" : "payment_intent.payment_failed";
         assertThat(post(event(attempt, conflicting)).statusCode()).isEqualTo(409);
         assertThat(events.count()).isEqualTo(1);
-        assertThat(getAttempt.get(attempt.getId())).usingRecursiveComparison().isEqualTo(once);
+        assertThat(getAttempt.getInternal(attempt.getId())).usingRecursiveComparison().isEqualTo(once);
     }
 
     @ParameterizedTest
@@ -265,7 +270,7 @@ class StripePaymentIntegrationTests {
 
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).doesNotContain(SECRET, "signature mismatch", "Exception", "stackTrace");
-        assertThat(getAttempt.get(attempt.getId())).usingRecursiveComparison().isEqualTo(attempt);
+        assertThat(getAttempt.getInternal(attempt.getId())).usingRecursiveComparison().isEqualTo(attempt);
         assertThat(events.count()).isZero();
     }
 
@@ -274,7 +279,7 @@ class StripePaymentIntegrationTests {
     void shouldRejectSignedIntegrityMismatchesWithoutChangingState(String mismatch) throws IOException, InterruptedException {
         PaymentAttempt attempt = pending();
         createIntent.create(attempt.getId());
-        PaymentAttempt before = getAttempt.get(attempt.getId());
+        PaymentAttempt before = getAttempt.getInternal(attempt.getId());
         JsonObject event = event(before, "payment_intent.succeeded");
         JsonObject object = event.getAsJsonObject("data").getAsJsonObject("object");
         switch (mismatch) {
@@ -287,7 +292,7 @@ class StripePaymentIntegrationTests {
 
         assertThat(post(event).statusCode()).isEqualTo(409);
 
-        assertThat(getAttempt.get(attempt.getId())).usingRecursiveComparison().isEqualTo(before);
+        assertThat(getAttempt.getInternal(attempt.getId())).usingRecursiveComparison().isEqualTo(before);
         assertThat(events.count()).isZero();
     }
 
@@ -299,7 +304,7 @@ class StripePaymentIntegrationTests {
         assertThat(post(event).statusCode()).isEqualTo(200);
 
         assertThat(events.count()).isZero();
-        assertThat(getAttempt.get(attempt.getId())).usingRecursiveComparison().isEqualTo(attempt);
+        assertThat(getAttempt.getInternal(attempt.getId())).usingRecursiveComparison().isEqualTo(attempt);
     }
 
     @Test
@@ -319,19 +324,19 @@ class StripePaymentIntegrationTests {
             jdbcTemplate.execute("ALTER TABLE payment.stripe_webhook_events DROP CONSTRAINT test_reject_event");
         }
         assertThat(events.count()).isZero();
-        assertThat(getAttempt.get(attempt.getId())).usingRecursiveComparison().isEqualTo(attempt);
+        assertThat(getAttempt.getInternal(attempt.getId())).usingRecursiveComparison().isEqualTo(attempt);
     }
 
     @Test
     void shouldNotRecordAnEventOrProviderLinkWhenTheStateTransitionFails() {
         PaymentAttempt attempt = pending();
         markFailed.markFailed(attempt.getId());
-        PaymentAttempt before = getAttempt.get(attempt.getId());
+        PaymentAttempt before = getAttempt.getInternal(attempt.getId());
 
         assertThatThrownBy(() -> process(event(before, "payment_intent.succeeded"))).isInstanceOf(InvalidPaymentStateException.class);
 
         assertThat(events.count()).isZero();
-        assertThat(getAttempt.get(attempt.getId())).usingRecursiveComparison().isEqualTo(before);
+        assertThat(getAttempt.getInternal(attempt.getId())).usingRecursiveComparison().isEqualTo(before);
     }
 
     @Test
@@ -362,7 +367,7 @@ class StripePaymentIntegrationTests {
             for (Future<HttpResponse<String>> future : futures) {
                 assertThat(future.get(25, TimeUnit.SECONDS).statusCode()).isEqualTo(200);
             }
-            assertThat(getAttempt.get(attempt.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+            assertThat(getAttempt.getInternal(attempt.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
             assertThat(events.count()).isEqualTo(1);
         } finally {
             start.countDown();
@@ -397,8 +402,8 @@ class StripePaymentIntegrationTests {
     }
 
     private PaymentAttempt pending() {
-        UUID id = createAttempt.create(new CreatePaymentAttemptCommand(UUID.randomUUID(), new BigDecimal("10.50"), "EUR")).getId();
-        return getAttempt.get(id);
+        UUID id = createAttempt.create(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, UUID.randomUUID(), new BigDecimal("10.50"), "EUR")).getId();
+        return getAttempt.getInternal(id);
     }
 
     private StripeIntent intent(PaymentAttempt attempt, String intentId, String clientSecret) {

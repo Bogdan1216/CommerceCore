@@ -57,6 +57,11 @@ import static org.mockito.Mockito.verify;
 @Timeout(90)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PaymentOutboxIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
     private static final String SECRET = StripeTestEvents.newSecret();
     @Container @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -95,7 +100,7 @@ class PaymentOutboxIntegrationTests {
         jdbc.update("DELETE FROM payment.payment_outbox");
         jdbc.update("DELETE FROM payment.stripe_webhook_events");
         jdbc.update("DELETE FROM payment.payment_attempts");
-        attempt = creator.ensure(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+        attempt = creator.ensure(TestIdentity.CUSTOMER, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 new BigDecimal("12.34"), "RON");
         doAnswer(invocation -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
@@ -112,7 +117,7 @@ class PaymentOutboxIntegrationTests {
         String payload = successPayload();
         assertThat(webhook(payload).statusCode()).isEqualTo(200);
         assertThat(webhook(payload).statusCode()).isEqualTo(200);
-        assertThat(reader.get(attempt.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(reader.getInternal(attempt.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
         assertThat(count("payment.stripe_webhook_events")).isEqualTo(1);
         assertThat(count("payment.payment_outbox")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT id FROM payment.payment_outbox", UUID.class)).isEqualTo(attempt.getId());
@@ -138,7 +143,7 @@ class PaymentOutboxIntegrationTests {
         } finally {
             jdbc.execute("ALTER TABLE payment.payment_outbox DROP CONSTRAINT test_reject_success");
         }
-        PaymentAttempt unchanged = reader.get(attempt.getId());
+        PaymentAttempt unchanged = reader.getInternal(attempt.getId());
         assertThat(unchanged.getStatus()).isEqualTo(PaymentStatus.PENDING);
         assertThat(unchanged.getStripePaymentIntentId()).isNull();
         assertThat(count("payment.stripe_webhook_events")).isZero();
@@ -150,7 +155,7 @@ class PaymentOutboxIntegrationTests {
         String payload = StripeTestEvents.event(attempt, "evt_failedOutbox", "payment_intent.payment_failed",
                 "pi_outboxTest", 1234).toString();
         assertThat(webhook(payload).statusCode()).isEqualTo(200);
-        assertThat(reader.get(attempt.getId()).getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(reader.getInternal(attempt.getId()).getStatus()).isEqualTo(PaymentStatus.FAILED);
         assertThat(count("payment.payment_outbox")).isZero();
     }
 
@@ -186,7 +191,7 @@ class PaymentOutboxIntegrationTests {
             assertThat(next).isAfter(before).isBefore(Instant.now().plusSeconds(10));
             assertThat(store.claimDue()).isEmpty();
         }
-        assertThat(reader.get(attempt.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(reader.getInternal(attempt.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
     }
 
     @Test

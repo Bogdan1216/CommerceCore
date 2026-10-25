@@ -16,7 +16,16 @@ public class GetCheckoutService {
     }
 
     @Transactional(readOnly = true)
-    public CheckoutSession get(UUID checkoutId) {
+    public CheckoutSession getForCustomer(UUID checkoutId, UUID customerId) {
+        CheckoutSession checkout = getInternal(checkoutId);
+        if (!checkout.customerId().equals(customerId)) {
+            throw new CheckoutNotFoundException("Checkout not found");
+        }
+        return checkout;
+    }
+
+    @Transactional(readOnly = true)
+    public CheckoutSession getInternal(UUID checkoutId) {
         if (checkoutId == null) {
             throw new InvalidCheckoutInputException("Checkout ID is required");
         }

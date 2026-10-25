@@ -40,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         properties = "spring.datasource.hikari.connection-init-sql=SET statement_timeout TO '10s'")
 class PaymentConcurrencyIntegrationTests {
 
+
     @Container
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -66,8 +67,8 @@ class PaymentConcurrencyIntegrationTests {
     @Test
     @Timeout(40)
     void shouldApplyExactlyOneCompetingSuccessOrFailure() throws InterruptedException, ExecutionException, TimeoutException {
-        UUID id = createService.create(new CreatePaymentAttemptCommand(UUID.randomUUID(), new BigDecimal("34.00"), "EUR")).getId();
-        PaymentAttempt before = getService.get(id);
+        UUID id = createService.create(new CreatePaymentAttemptCommand(TestIdentity.CUSTOMER, UUID.randomUUID(), new BigDecimal("34.00"), "EUR")).getId();
+        PaymentAttempt before = getService.getInternal(id);
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -100,7 +101,7 @@ class PaymentConcurrencyIntegrationTests {
 
             List<Outcome> outcomes = List.of(futures.get(0).get(10, TimeUnit.SECONDS), futures.get(1).get(10, TimeUnit.SECONDS));
             assertThat(outcomes).containsExactlyInAnyOrder(Outcome.SUCCESS, Outcome.INVALID_STATE);
-            PaymentAttempt persisted = getService.get(id);
+            PaymentAttempt persisted = getService.getInternal(id);
             assertThat(persisted.getStatus()).isEqualTo(outcomes.getFirst() == Outcome.SUCCESS
                     ? PaymentStatus.SUCCEEDED : PaymentStatus.FAILED);
             assertThat(persisted).usingRecursiveComparison().ignoringFields("status", "updatedAt").isEqualTo(before);

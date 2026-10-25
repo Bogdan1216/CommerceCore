@@ -19,11 +19,11 @@ public class RemoveCartItemService {
     }
 
     @Transactional
-    public void remove(UUID cartId, UUID productId) {
+    public void remove(UUID cartId, UUID productId, UUID customerId) {
         if (productId == null) {
             throw new InvalidCartInputException("Product ID is required");
         }
-        Cart cart = getCartService.getForUpdate(cartId);
+        Cart cart = getCartService.getForCustomerUpdate(cartId, customerId);
         cart.removeItem(productId);
         cartRepository.saveAndFlush(cart);
     }

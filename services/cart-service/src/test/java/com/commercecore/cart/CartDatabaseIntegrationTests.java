@@ -42,6 +42,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 class CartDatabaseIntegrationTests {
 
+
     @Container
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
@@ -82,7 +83,7 @@ class CartDatabaseIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL ");
         assertThat(jdbcTemplate.queryForList("""
                 SELECT version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank
-                """, String.class)).containsExactly("1", "2", "3");
+                """, String.class)).containsExactly("1", "2", "3", "4");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('cart.carts')::text", String.class))
                 .isEqualTo("cart.carts");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('cart.cart_items')::text", String.class))
@@ -95,7 +96,7 @@ class CartDatabaseIntegrationTests {
     @ParameterizedTest
     @ValueSource(ints = {0, -1})
     void shouldRejectNonpositiveQuantityInDatabase(int quantity) {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
 
         assertThatThrownBy(() -> insertItem(cartId, UUID.randomUUID(), UUID.randomUUID(), quantity))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_cart_items_quantity_positive");
@@ -104,7 +105,7 @@ class CartDatabaseIntegrationTests {
 
     @Test
     void shouldEnforceUniqueProductPerCartAndLocalOwnership() {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
         UUID productId = UUID.randomUUID();
         insertItem(cartId, UUID.randomUUID(), productId, 2);
 
@@ -121,12 +122,12 @@ class CartDatabaseIntegrationTests {
 
     @Test
     void shouldCreateAndRetrieveAnEmptyCart() {
-        Cart created = createCartService.create();
+        Cart created = createCartService.create(TestIdentity.CUSTOMER);
 
         assertThat(created.getId()).isNotNull();
         assertThat(created.getCreatedAt()).isNotNull();
         assertThat(created.getUpdatedAt()).isEqualTo(created.getCreatedAt());
-        Cart loaded = getCartService.get(created.getId());
+        Cart loaded = getCartService.getInternal(created.getId());
         assertThat(loaded.getId()).isEqualTo(created.getId());
         assertThat(loaded.getItems()).isEmpty();
         assertThat(cartRepository.count()).isEqualTo(1);
@@ -134,7 +135,7 @@ class CartDatabaseIntegrationTests {
 
     @Test
     void shouldRetrieveOrderedItemsInOneQueryWithoutAnOpenPersistenceContext() {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
         UUID first = UUID.fromString("00000000-0000-0000-0000-000000000001");
         UUID second = UUID.fromString("80000000-0000-0000-0000-000000000001");
         UUID earlier = UUID.randomUUID();
@@ -145,7 +146,7 @@ class CartDatabaseIntegrationTests {
         Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         statistics.clear();
 
-        Cart loaded = getCartService.get(cartId);
+        Cart loaded = getCartService.getInternal(cartId);
 
         assertThat(loaded.getItems()).extracting(CartItem::getId).containsExactly(earlier, first, second);
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
@@ -156,10 +157,10 @@ class CartDatabaseIntegrationTests {
     void shouldAddExternalProductsAndIncrementAnExistingLineWithoutChangingItsIdentity() {
         Cart initial = oldEmptyCart();
         UUID productId = UUID.randomUUID();
-        addCartItemService.add(new AddCartItemCommand(initial.getId(), productId, 2));
-        CartItem before = getCartService.get(initial.getId()).getItems().getFirst();
+        addCartItemService.add(new AddCartItemCommand(initial.getId(), productId, 2), TestIdentity.CUSTOMER);
+        CartItem before = getCartService.getInternal(initial.getId()).getItems().getFirst();
 
-        Cart increased = addCartItemService.add(new AddCartItemCommand(initial.getId(), productId, 3));
+        Cart increased = addCartItemService.add(new AddCartItemCommand(initial.getId(), productId, 3), TestIdentity.CUSTOMER);
 
         assertThat(increased.getItems()).singleElement().satisfies(item -> {
             assertThat(item.getId()).isEqualTo(before.getId());
@@ -167,13 +168,13 @@ class CartDatabaseIntegrationTests {
             assertThat(item.getQuantity()).isEqualTo(5);
             assertThat(item.getCreatedAt()).isEqualTo(before.getCreatedAt());
         });
-        Cart loaded = getCartService.get(initial.getId());
+        Cart loaded = getCartService.getInternal(initial.getId());
         assertThat(loaded.getCreatedAt()).isEqualTo(initial.getCreatedAt());
         assertThat(loaded.getUpdatedAt()).isAfter(initial.getUpdatedAt());
         assertThat(loaded.getItems().getFirst().getQuantity()).isEqualTo(5);
         UUID otherProduct = UUID.randomUUID();
-        addCartItemService.add(new AddCartItemCommand(initial.getId(), otherProduct, 4));
-        assertThat(getCartService.get(initial.getId()).getItems()).extracting(CartItem::getProductId)
+        addCartItemService.add(new AddCartItemCommand(initial.getId(), otherProduct, 4), TestIdentity.CUSTOMER);
+        assertThat(getCartService.getInternal(initial.getId()).getItems()).extracting(CartItem::getProductId)
                 .containsExactlyInAnyOrder(productId, otherProduct);
         assertThat(itemCount()).isEqualTo(2);
     }
@@ -184,11 +185,11 @@ class CartDatabaseIntegrationTests {
         Cart before = cartWithItem(2);
         UUID productId = before.getItems().getFirst().getProductId();
 
-        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(before.getId(), productId, quantity)))
+        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(before.getId(), productId, quantity), TestIdentity.CUSTOMER))
                 .isInstanceOf(InvalidCartQuantityException.class);
 
         assertUnchanged(before);
-        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(before.getId(), UUID.randomUUID(), quantity)))
+        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(before.getId(), UUID.randomUUID(), quantity), TestIdentity.CUSTOMER))
                 .isInstanceOf(InvalidCartQuantityException.class);
         assertUnchanged(before);
     }
@@ -198,7 +199,7 @@ class CartDatabaseIntegrationTests {
         Cart before = cartWithItem(Integer.MAX_VALUE);
         UUID productId = before.getItems().getFirst().getProductId();
 
-        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(before.getId(), productId, 1)))
+        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(before.getId(), productId, 1), TestIdentity.CUSTOMER))
                 .isInstanceOf(InvalidCartQuantityException.class).hasCauseInstanceOf(ArithmeticException.class);
 
         assertUnchanged(before);
@@ -210,14 +211,14 @@ class CartDatabaseIntegrationTests {
         Cart before = cartWithItem(2);
         CartItem original = before.getItems().getFirst();
 
-        Cart updated = updateService.update(new UpdateCartItemQuantityCommand(before.getId(), original.getProductId(), quantity));
+        Cart updated = updateService.update(new UpdateCartItemQuantityCommand(before.getId(), original.getProductId(), quantity), TestIdentity.CUSTOMER);
 
         assertThat(updated.getItems()).singleElement().satisfies(item -> {
             assertThat(item.getId()).isEqualTo(original.getId());
             assertThat(item.getQuantity()).isEqualTo(quantity);
             assertThat(item.getCreatedAt()).isEqualTo(original.getCreatedAt());
         });
-        assertThat(getCartService.get(before.getId()).getItems().getFirst().getQuantity()).isEqualTo(quantity);
+        assertThat(getCartService.getInternal(before.getId()).getItems().getFirst().getQuantity()).isEqualTo(quantity);
     }
 
     @ParameterizedTest
@@ -226,7 +227,7 @@ class CartDatabaseIntegrationTests {
         Cart before = cartWithItem(2);
 
         assertThatThrownBy(() -> updateService.update(new UpdateCartItemQuantityCommand(before.getId(),
-                before.getItems().getFirst().getProductId(), quantity))).isInstanceOf(InvalidCartQuantityException.class);
+                before.getItems().getFirst().getProductId(), quantity), TestIdentity.CUSTOMER)).isInstanceOf(InvalidCartQuantityException.class);
 
         assertUnchanged(before);
     }
@@ -236,17 +237,17 @@ class CartDatabaseIntegrationTests {
         Cart before = cartWithItem(2);
         UUID removedProduct = before.getItems().getFirst().getProductId();
         UUID retainedProduct = UUID.randomUUID();
-        addCartItemService.add(new AddCartItemCommand(before.getId(), retainedProduct, 4));
-        Cart other = createCartService.create();
-        addCartItemService.add(new AddCartItemCommand(other.getId(), removedProduct, 9));
-        CartItem retained = getCartService.get(before.getId()).getItems().stream()
+        addCartItemService.add(new AddCartItemCommand(before.getId(), retainedProduct, 4), TestIdentity.CUSTOMER);
+        Cart other = createCartService.create(TestIdentity.CUSTOMER);
+        addCartItemService.add(new AddCartItemCommand(other.getId(), removedProduct, 9), TestIdentity.CUSTOMER);
+        CartItem retained = getCartService.getInternal(before.getId()).getItems().stream()
                 .filter(item -> item.getProductId().equals(retainedProduct)).findFirst().orElseThrow();
 
-        removeService.remove(before.getId(), removedProduct);
+        removeService.remove(before.getId(), removedProduct, TestIdentity.CUSTOMER);
 
-        assertThat(getCartService.get(before.getId()).getItems()).singleElement()
+        assertThat(getCartService.getInternal(before.getId()).getItems()).singleElement()
                 .usingRecursiveComparison().ignoringFields("cart").isEqualTo(retained);
-        assertThat(getCartService.get(other.getId()).getItems()).singleElement().satisfies(item -> {
+        assertThat(getCartService.getInternal(other.getId()).getItems()).singleElement().satisfies(item -> {
             assertThat(item.getProductId()).isEqualTo(removedProduct);
             assertThat(item.getQuantity()).isEqualTo(9);
         });
@@ -261,10 +262,10 @@ class CartDatabaseIntegrationTests {
 
         assertThatThrownBy(() -> {
             switch (operation) {
-                case "get" -> getCartService.get(cartId);
-                case "add" -> addCartItemService.add(new AddCartItemCommand(cartId, productId, 1));
-                case "update" -> updateService.update(new UpdateCartItemQuantityCommand(cartId, productId, 1));
-                case "remove" -> removeService.remove(cartId, productId);
+                case "get" -> getCartService.getInternal(cartId);
+                case "add" -> addCartItemService.add(new AddCartItemCommand(cartId, productId, 1), TestIdentity.CUSTOMER);
+                case "update" -> updateService.update(new UpdateCartItemQuantityCommand(cartId, productId, 1), TestIdentity.CUSTOMER);
+                case "remove" -> removeService.remove(cartId, productId, TestIdentity.CUSTOMER);
                 default -> throw new AssertionError("Unknown operation");
             }
         }).isInstanceOf(CartNotFoundException.class).hasMessageContaining(cartId.toString());
@@ -279,9 +280,9 @@ class CartDatabaseIntegrationTests {
 
         assertThatThrownBy(() -> {
             if (operation.equals("update")) {
-                updateService.update(new UpdateCartItemQuantityCommand(before.getId(), missingProduct, 1));
+                updateService.update(new UpdateCartItemQuantityCommand(before.getId(), missingProduct, 1), TestIdentity.CUSTOMER);
             } else {
-                removeService.remove(before.getId(), missingProduct);
+                removeService.remove(before.getId(), missingProduct, TestIdentity.CUSTOMER);
             }
         }).isInstanceOf(CartItemNotFoundException.class).hasMessageContaining(missingProduct.toString());
         assertUnchanged(before);
@@ -289,38 +290,38 @@ class CartDatabaseIntegrationTests {
 
     @Test
     void shouldRejectMissingCommandsAndIdentifiersAtTheApplicationBoundary() {
-        UUID cartId = createCartService.create().getId();
+        UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
         UUID productId = UUID.randomUUID();
 
-        assertThatThrownBy(() -> getCartService.get(null)).isInstanceOf(InvalidCartInputException.class);
-        assertThatThrownBy(() -> addCartItemService.add(null)).isInstanceOf(InvalidCartInputException.class);
-        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(null, productId, 1)))
+        assertThatThrownBy(() -> getCartService.getInternal(null)).isInstanceOf(InvalidCartInputException.class);
+        assertThatThrownBy(() -> addCartItemService.add(null, TestIdentity.CUSTOMER)).isInstanceOf(InvalidCartInputException.class);
+        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(null, productId, 1), TestIdentity.CUSTOMER))
                 .isInstanceOf(InvalidCartInputException.class);
-        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(cartId, null, 1)))
+        assertThatThrownBy(() -> addCartItemService.add(new AddCartItemCommand(cartId, null, 1), TestIdentity.CUSTOMER))
                 .isInstanceOf(InvalidCartInputException.class);
-        assertThatThrownBy(() -> updateService.update(null)).isInstanceOf(InvalidCartInputException.class);
-        assertThatThrownBy(() -> updateService.update(new UpdateCartItemQuantityCommand(null, productId, 1)))
+        assertThatThrownBy(() -> updateService.update(null, TestIdentity.CUSTOMER)).isInstanceOf(InvalidCartInputException.class);
+        assertThatThrownBy(() -> updateService.update(new UpdateCartItemQuantityCommand(null, productId, 1), TestIdentity.CUSTOMER))
                 .isInstanceOf(InvalidCartInputException.class);
-        assertThatThrownBy(() -> updateService.update(new UpdateCartItemQuantityCommand(cartId, null, 1)))
+        assertThatThrownBy(() -> updateService.update(new UpdateCartItemQuantityCommand(cartId, null, 1), TestIdentity.CUSTOMER))
                 .isInstanceOf(InvalidCartInputException.class);
-        assertThatThrownBy(() -> removeService.remove(null, productId)).isInstanceOf(InvalidCartInputException.class);
-        assertThatThrownBy(() -> removeService.remove(cartId, null)).isInstanceOf(InvalidCartInputException.class);
+        assertThatThrownBy(() -> removeService.remove(null, productId, TestIdentity.CUSTOMER)).isInstanceOf(InvalidCartInputException.class);
+        assertThatThrownBy(() -> removeService.remove(cartId, null, TestIdentity.CUSTOMER)).isInstanceOf(InvalidCartInputException.class);
         assertThat(itemCount()).isZero();
     }
 
     private Cart cartWithItem(int quantity) {
         Cart cart = oldEmptyCart();
-        addCartItemService.add(new AddCartItemCommand(cart.getId(), UUID.randomUUID(), quantity));
-        return getCartService.get(cart.getId());
+        addCartItemService.add(new AddCartItemCommand(cart.getId(), UUID.randomUUID(), quantity), TestIdentity.CUSTOMER);
+        return getCartService.getInternal(cart.getId());
     }
 
     private Cart oldEmptyCart() {
         Instant timestamp = Instant.parse("2026-01-01T00:00:00Z");
-        return cartRepository.saveAndFlush(new Cart(UUID.randomUUID(), timestamp, timestamp));
+        return cartRepository.saveAndFlush(new Cart(TestIdentity.CUSTOMER, UUID.randomUUID(), timestamp, timestamp));
     }
 
     private void assertUnchanged(Cart before) {
-        Cart loaded = getCartService.get(before.getId());
+        Cart loaded = getCartService.getInternal(before.getId());
         assertThat(loaded.getCreatedAt()).isEqualTo(before.getCreatedAt());
         assertThat(loaded.getUpdatedAt()).isEqualTo(before.getUpdatedAt());
         assertThat(loaded.getItems()).usingRecursiveFieldByFieldElementComparatorIgnoringFields("cart")

@@ -34,6 +34,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CatalogPaginationHttpIntegrationTests {
+    @org.springframework.test.context.DynamicPropertySource
+    static void identityProperties(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        TestIdentity.configure(registry);
+    }
+
     private static final Instant TIMESTAMP = Instant.parse("2026-01-01T00:00:00Z");
     private static final UUID CATEGORY_ID = UUID.fromString("00000000-0000-0000-0000-000000000100");
     private static final HttpClient HTTP = HttpClient.newHttpClient();
@@ -127,9 +132,9 @@ class CatalogPaginationHttpIntegrationTests {
     void shouldRemoveAllLegacyCrudRoutes(String resource) throws Exception {
         for (String method : List.of("GET", "POST", "PUT", "DELETE")) {
             String path = "/api/" + resource + (method.equals("PUT") || method.equals("DELETE") ? "/" + id(1) : "");
-            assertThat(request(method, path).statusCode()).as("legacy %s %s", method, path).isEqualTo(404);
+            assertThat(request(method, path).statusCode()).as("legacy %s %s", method, path).isEqualTo(403);
         }
-        assertThat(get("/api/" + resource + "/" + id(1)).statusCode()).isEqualTo(404);
+        assertThat(get("/api/" + resource + "/" + id(1)).statusCode()).isEqualTo(403);
     }
 
     private void populate(String scope) {
@@ -167,7 +172,7 @@ class CatalogPaginationHttpIntegrationTests {
     }
 
     private HttpResponse<String> request(String method, String path) throws IOException, InterruptedException {
-        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Authorization", TestIdentity.bearer())
                 .timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json")
                 .method(method, method.equals("GET") || method.equals("DELETE") ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString("{}")).build();

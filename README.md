@@ -8,7 +8,7 @@ for demonstrating professional Java and Spring backend engineering.
 - Root Maven parent/aggregator (`pom` packaging) with `catalog-service`,
   `inventory-service`, `cart-service`, `order-service`, and `payment-service`
   Spring Boot modules, plus `checkout-service` for initiation and payment fulfillment
-  and `identity-service` for authentication.
+  and `identity-service` for authentication, with `api-gateway` as the public edge.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
@@ -34,10 +34,36 @@ or invalid configuration fails startup. Only the public key is published.
 Deployment must use HTTPS and protect key files. Automated tests generate keys
 in memory and require no developer secrets.
 
-Identity does not yet secure other services. Email verification, password reset,
+Gateway and resource services validate Identity JWTs independently through JWKS.
+Email verification, password reset,
 MFA, social/external identity providers, public role administration, and edge rate
 limiting are absent. Login is not yet brute-force protected. See
 [ADR 0008](docs/decisions/0008-identity-jwt-and-refresh-security.md).
+
+Gateway (port 8087 by default) exposes only explicit public service routes. Catalog
+GET is anonymous; Catalog writes and public Inventory management require ADMIN.
+Cart, Checkout, Order and Payment reads require authentication and persisted customer
+ownership. Another customer receives 404 even with ADMIN; no impersonation bypass
+exists. Public JSON cannot assign ownership. JWT subject becomes Cart owner and
+Checkout customer, then the persisted customer propagates to internal Order/Payment
+creation. Checkout forwards the original bearer only to Cart GET, not to Catalog
+or background fulfillment. Tokens are never stored in business tables.
+
+Configure resource services and Gateway with `IDENTITY_ISSUER`, `IDENTITY_JWKS_URI`,
+and `COMMERCECORE_API_AUDIENCE`. Gateway routes use `IDENTITY_SERVICE_URL`,
+`CATALOG_SERVICE_URL`, `CART_SERVICE_URL`, `CHECKOUT_SERVICE_URL`, `ORDER_SERVICE_URL`,
+`PAYMENT_SERVICE_URL`, and `INVENTORY_SERVICE_URL`. No discovery is used. Private
+signing material stays in Identity. All public APIs use stateless bearer security;
+form/basic login, user HTTP sessions and wildcard CORS are absent.
+
+Gateway never routes `/internal/**`. Direct internal APIs still require trusted
+network isolation: the path and a customer JWT are not service authentication.
+Service-to-service cryptographic authentication remains deferred. Stripe webhook
+uses direct Payment ingress and its existing signature verification, without JWT.
+Deploy the new ownership schema on fresh development databases. Migrations deliberately
+fail on legacy unowned rows; real ownership/backfill planning is required before
+upgrading a populated database. No fake owner UUID is supplied. See
+[ADR 0010](docs/decisions/0010-gateway-jwt-and-customer-ownership.md).
 
 Payment owns durable payment attempts, independent of Order lifecycle. Internal
 services create PENDING attempts and mark them SUCCEEDED or FAILED; both outcomes
@@ -231,7 +257,7 @@ Unix/macOS/Linux:
 ```
 
 `validate` checks the reactor configuration; `verify` builds the parent and
-Catalog, Inventory, Cart, Order, Payment, Checkout, and Identity modules and runs their tests.
+Catalog, Inventory, Cart, Order, Payment, Checkout, Identity, and Gateway modules and runs their tests.
 
 ## Planned
 
