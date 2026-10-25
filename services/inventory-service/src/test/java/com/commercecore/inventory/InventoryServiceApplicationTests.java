@@ -7,6 +7,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 
+import com.commercecore.inventory.application.EnsureReservationService;
+
 import com.commercecore.inventory.infrastructure.persistence.InventoryItemRepository;
 import com.commercecore.inventory.infrastructure.persistence.InventoryReservationRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -19,7 +21,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import static org.assertj.core.api.Assertions.assertThat;
 
 // HTTP bootstrap only; database infrastructure is verified separately against PostgreSQL.
-@MockitoBean(types = {InventoryItemRepository.class, InventoryReservationRepository.class})
+@MockitoBean(types = {InventoryItemRepository.class, InventoryReservationRepository.class, EnsureReservationService.class})
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "spring.autoconfigure.exclude=org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")

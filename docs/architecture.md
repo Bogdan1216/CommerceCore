@@ -3,18 +3,19 @@
 ## Current state and scope
 
 CommerceCore contains a Java 21 / Spring Boot 4.1.1 Maven reactor with Catalog,
-Inventory, Cart, Order, and Payment services. Each service owns PostgreSQL/JPA
-persistence and Flyway migrations, with real PostgreSQL Testcontainers tests and
-Docker-free HTTP bootstrap tests. Checkout, frontend, and provisioned runtime
-infrastructure remain future work. The sections below distinguish implemented
-capabilities from planned architecture and constraints.
+Inventory, Cart, Order, Payment, and Checkout services. Each service owns PostgreSQL
+persistence and Flyway migrations, with real PostgreSQL Testcontainers tests.
+Checkout uses explicit JDBC transactions; the other services use JPA.
+Frontend and provisioned runtime infrastructure remain future work. The sections
+below distinguish implemented capabilities from planned architecture and constraints.
 
 The architecture supports the project's portfolio and learning objective of
 demonstrating distributed-systems engineering. Accepted decisions are recorded in
 [ADR 0001](decisions/0001-microservice-boundaries.md),
 [ADR 0002](decisions/0002-database-per-service.md), [ADR 0003](decisions/0003-incremental-infrastructure.md), and
 [ADR 0004](decisions/0004-inventory-pessimistic-locking.md), and
-[ADR 0005](decisions/0005-stripe-idempotency-and-webhooks.md).
+[ADR 0005](decisions/0005-stripe-idempotency-and-webhooks.md), and
+[ADR 0006](decisions/0006-checkout-initiation.md).
 
 ## Planned components
 
@@ -234,8 +235,51 @@ only the external gateway, with no live Stripe dependency. They verify transacti
 boundaries, rollback, recovery, duplicate processing, and actual row-lock contention.
 See ADR 0005 for the finite provider idempotency window and manual reconciliation
 requirement for older ambiguous outcomes. Hibernate DDL and Open EntityManager in
-View stay disabled; smoke tests remain Docker-free. Checkout, frontend collection,
-Order integration, refunds, and automated provider reconciliation remain future work.
+View stay disabled; smoke tests remain Docker-free. Frontend collection, refunds,
+fulfillment integration, and automated provider reconciliation remain future work.
+
+### Checkout Service
+
+`checkout-service` synchronously orchestrates initiation only. Cart supplies product
+UUIDs/quantities and Catalog supplies authoritative names, prices and currency.
+The `checkout` schema stores a session and immutable plan before remote effects,
+including every reservation UUID, order UUID and first PaymentAttempt UUID.
+It owns orchestration state only, with no cross-service SQL or foreign keys.
+
+POST `/api/v1/checkouts` requires a 1–128 character ASCII Idempotency-Key
+(`[A-Za-z0-9._:-]`) and a body containing only cartId. Reuse with another cart
+returns 409. GET by checkout UUID returns durable status/timestamps without secrets
+or remote side effects. Initiation returns 201 with a usable Location; a completed
+initiation replay returns 200 and retrieves its existing payment intent.
+
+The state path is CREATED -> PLANNED -> INVENTORY_RESERVED -> ORDER_CREATED ->
+PAYMENT_PENDING. Database uniqueness and short row-locked local transitions protect
+concurrent planning; callers reuse the winning plan. Remote PUTs are idempotent by
+caller-known identity, so overlapping requests cannot duplicate business effects.
+No Checkout database transaction or row lock spans an HTTP call.
+
+Inventory reserves in canonical product UUID order. Definitive stock rejection
+durably starts compensation before releasing/cancelling every planned reservation
+identity. Successful compensation ends FAILED; any failure or crash during
+compensation leaves COMPENSATION_REQUIRED. There is no background recovery yet.
+Ambiguous network/5xx failures preserve progress and the same key resumes with the
+same identities. No blind automatic retry loop is introduced.
+
+Internal Inventory PUT/release adds a cancellation fence for missing reservations,
+preventing a delayed create after compensation. Its identity advisory lock is
+transaction-scoped, followed by the reservation row and InventoryItem locks.
+Public reservation lifecycle behavior is unchanged. Internal Order creation and
+Payment initialization compare immutable checkout data under local identity locks.
+Nullable unique checkout references preserve historical records. Those locks never
+span Stripe or other remote calls.
+
+Payment receives amounts only from this internal trusted backend flow; public
+Checkout input cannot supply prices or totals. These internal HTTP endpoints
+are not authenticated/authorized yet. Deployment must restrict access; the
+`internal` path is not a security mechanism. Checkout never stores/logs clientSecret.
+Stripe retains its existing UUID idempotency, signature verification and webhook
+authority. Initiation does not commit inventory, clear Cart or fulfill orders.
+See [ADR 0006](decisions/0006-checkout-initiation.md).
 
 ### Notification Service
 
@@ -294,7 +338,7 @@ Cross-service consistency must not rely on distributed transactions.
 
 There is no current requirement for gRPC; it is not selected.
 
-## Future checkout flow
+## Checkout initiation and future completion
 
 The conceptual sequence is:
 
@@ -305,11 +349,10 @@ The conceptual sequence is:
 5. Initiate payment.
 6. Confirm successful checkout after the required outcomes are known.
 
-Checkout does not exist yet. This sequence does not select an orchestrator or
-Saga implementation. Partial failures may require compensating actions.
-Reservations must eventually be released if checkout cannot complete. Payment
-may fail or time out, so an unknown payment outcome must be reconciled before
-assuming that no charge occurred.
+Steps 1–5 are now implemented by Checkout initiation; step 6 remains deferred.
+The workflow stops at PAYMENT_PENDING. Inventory commit, Cart clearing, payment
+failure recovery after initialization, and fulfillment require a later feature.
+An unknown payment outcome must be reconciled before assuming no charge occurred.
 
 ## Concurrent purchase invariant
 
@@ -320,11 +363,14 @@ satisfy `available stock >= 0`.
 Inventory now uses PostgreSQL pessimistic row locks within each stock-changing
 transaction, as recorded in ADR 0004. Real concurrent PostgreSQL tests verify that
 competing reservations cannot exceed on-hand stock and that each reservation's
-terminal effect is applied at most once. Checkout coordination remains planned.
+terminal effect is applied at most once. Checkout initiation reuses these guarantees
+through idempotent internal reservation identities.
 
 ## Future reliability requirements
 
-These properties are requirements for later implementation, not present features.
+Checkout initiation already implements reservation idempotency, synchronous
+compensation and bounded remote waits as described above. The broader properties
+below remain requirements for the future completion/fulfillment workflow.
 
 | Property | Purpose in CommerceCore |
 | --- | --- |

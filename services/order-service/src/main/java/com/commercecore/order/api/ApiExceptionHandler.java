@@ -1,5 +1,6 @@
 package com.commercecore.order.api;
 
+import com.commercecore.order.application.OrderIdentityConflictException;
 import com.commercecore.order.application.OrderNotFoundException;
 import com.commercecore.order.domain.InvalidOrderInputException;
 import com.commercecore.order.domain.InvalidOrderStateException;
@@ -11,6 +12,14 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(OrderIdentityConflictException.class)
+    public ProblemDetail handleIdentityConflict() {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "Order identity conflicts with the immutable checkout snapshot.");
+        problem.setTitle("Order identity conflict");
+        return problem;
+    }
 
     @ExceptionHandler(OrderNotFoundException.class)
     public ProblemDetail handleNotFound(OrderNotFoundException exception) {

@@ -79,7 +79,7 @@ class PaymentDatabaseIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL ");
         assertThat(jdbcTemplate.queryForList("""
                 SELECT version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank
-                """, String.class)).containsExactly("1", "2", "3", "4");
+                """, String.class)).containsExactly("1", "2", "3", "4", "5");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('payment.payment_attempts')::text", String.class))
                 .isEqualTo("payment.payment_attempts");
         assertThat(entityManagerFactory.getProperties().getOrDefault("hibernate.hbm2ddl.auto", "none")).isEqualTo("none");

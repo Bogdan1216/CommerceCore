@@ -22,6 +22,10 @@ public class CreateOrderService {
 
     @Transactional
     public Order create(CreateOrderCommand command) {
+        return create(UUID.randomUUID(), null, command);
+    }
+
+    Order create(UUID orderId, UUID checkoutId, CreateOrderCommand command) {
         if (command == null || command.items() == null) {
             throw new InvalidOrderInputException("Order command and item snapshots are required");
         }
@@ -33,6 +37,6 @@ public class CreateOrderService {
             return new OrderItem(UUID.randomUUID(), item.productId(), item.productName(), item.unitPrice(),
                     item.quantity(), now);
         }).toList();
-        return orderRepository.saveAndFlush(new Order(UUID.randomUUID(), command.currency(), items, now, now));
+        return orderRepository.saveAndFlush(new Order(orderId, checkoutId, command.currency(), items, now, now));
     }
 }

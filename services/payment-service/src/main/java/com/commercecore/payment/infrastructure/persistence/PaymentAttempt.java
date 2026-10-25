@@ -24,6 +24,9 @@ public class PaymentAttempt {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
+    @Column(name = "checkout_id", updatable = false, unique = true)
+    private UUID checkoutId;
+
     @Column(name = "order_id", nullable = false, updatable = false)
     private UUID orderId;
 
@@ -51,6 +54,11 @@ public class PaymentAttempt {
     }
 
     public PaymentAttempt(UUID id, UUID orderId, BigDecimal amount, String currency, Instant createdAt, Instant updatedAt) {
+        this(id, null, orderId, amount, currency, createdAt, updatedAt);
+    }
+
+    public PaymentAttempt(UUID id, UUID checkoutId, UUID orderId, BigDecimal amount, String currency,
+            Instant createdAt, Instant updatedAt) {
         if (orderId == null) {
             throw new InvalidPaymentInputException("Order ID is required");
         }
@@ -59,6 +67,7 @@ public class PaymentAttempt {
         }
         requireExactPositiveAmount(amount);
         this.id = Objects.requireNonNull(id, "id must not be null");
+        this.checkoutId = checkoutId;
         this.orderId = orderId;
         this.amount = amount;
         this.currency = currency;
@@ -121,6 +130,10 @@ public class PaymentAttempt {
 
     public UUID getOrderId() {
         return orderId;
+    }
+
+    public UUID getCheckoutId() {
+        return checkoutId;
     }
 
     public BigDecimal getAmount() {

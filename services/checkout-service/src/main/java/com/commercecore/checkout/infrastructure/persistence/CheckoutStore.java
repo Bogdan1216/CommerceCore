@@ -1,0 +1,153 @@
+package com.commercecore.checkout.infrastructure.persistence;
+
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.UUID;
+
+import com.commercecore.checkout.application.CheckoutConflictException;
+import com.commercecore.checkout.application.CheckoutNotFoundException;
+import com.commercecore.checkout.domain.CheckoutLine;
+import com.commercecore.checkout.domain.CheckoutSession;
+import com.commercecore.checkout.domain.CheckoutStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+@Repository
+public class CheckoutStore {
+    private final JdbcTemplate jdbc;
+
+    public CheckoutStore(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Transactional
+    public CheckoutSession createOrLoad(String key, UUID cartId) {
+        jdbc.update("""
+                INSERT INTO checkout.checkout_sessions(id, idempotency_key, cart_id, status)
+                VALUES (?, ?, ?, 'CREATED') ON CONFLICT (idempotency_key) DO NOTHING
+                """, UUID.randomUUID(), key, cartId);
+        UUID id = jdbc.queryForObject("SELECT id FROM checkout.checkout_sessions WHERE idempotency_key = ?",
+                UUID.class, key);
+        CheckoutSession session = load(id);
+        if (!session.cartId().equals(cartId)) {
+            throw new CheckoutConflictException("Idempotency-Key already identifies a different cart");
+        }
+        return session;
+    }
+
+    @Transactional(readOnly = true)
+    public CheckoutSession get(UUID id) {
+        return load(id);
+    }
+
+    @Transactional
+    public CheckoutSession plan(UUID id, List<CheckoutLine> lines, BigDecimal amount, String currency) {
+        CheckoutSession current = lock(id);
+        if (current.status() != CheckoutStatus.CREATED) {
+            return current;
+        }
+        for (CheckoutLine line : lines) {
+            jdbc.update("""
+                    INSERT INTO checkout.checkout_lines(id, checkout_id, product_id, product_name,
+                        unit_price, quantity, reservation_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, line.id(), id, line.productId(), line.productName(), line.unitPrice(), line.quantity(),
+                    line.reservationId());
+        }
+        jdbc.update("""
+                UPDATE checkout.checkout_sessions SET status = 'PLANNED', amount = ?, currency = ?,
+                    order_id = ?, payment_attempt_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+                """, amount, currency, UUID.randomUUID(), UUID.randomUUID(), id);
+        return load(id);
+    }
+
+    @Transactional
+    public CheckoutSession markInventoryReserved(UUID id) {
+        return advance(id, CheckoutStatus.PLANNED, CheckoutStatus.INVENTORY_RESERVED);
+    }
+
+    @Transactional
+    public CheckoutSession markOrderCreated(UUID id) {
+        return advance(id, CheckoutStatus.INVENTORY_RESERVED, CheckoutStatus.ORDER_CREATED);
+    }
+
+    @Transactional
+    public CheckoutSession markPaymentPending(UUID id) {
+        return advance(id, CheckoutStatus.ORDER_CREATED, CheckoutStatus.PAYMENT_PENDING);
+    }
+
+    private CheckoutSession advance(UUID id, CheckoutStatus expected, CheckoutStatus next) {
+        CheckoutSession current = lock(id);
+        if (current.status() == expected) {
+            setStatus(id, next);
+        } else if (current.status() != next && !isFurtherAlong(current.status(), next)) {
+            throw new CheckoutConflictException("Checkout cannot continue from its current state");
+        }
+        return load(id);
+    }
+
+    @Transactional
+    public void beginCompensation(UUID id) {
+        CheckoutSession current = lock(id);
+        if (current.status() == CheckoutStatus.PLANNED) {
+            setStatus(id, CheckoutStatus.COMPENSATION_REQUIRED);
+        } else if (current.status() != CheckoutStatus.COMPENSATION_REQUIRED && current.status() != CheckoutStatus.FAILED) {
+            throw new CheckoutConflictException("Checkout advanced before compensation could start");
+        }
+    }
+
+    @Transactional
+    public void finishCompensation(UUID id) {
+        if (lock(id).status() == CheckoutStatus.COMPENSATION_REQUIRED) {
+            setStatus(id, CheckoutStatus.FAILED);
+        }
+    }
+
+    @Transactional
+    public void rejectUnplanned(UUID id) {
+        if (lock(id).status() == CheckoutStatus.CREATED) {
+            setStatus(id, CheckoutStatus.FAILED);
+        }
+    }
+
+    private boolean isFurtherAlong(CheckoutStatus status, CheckoutStatus next) {
+        return status == CheckoutStatus.PAYMENT_PENDING
+                || status == CheckoutStatus.ORDER_CREATED && next == CheckoutStatus.INVENTORY_RESERVED;
+    }
+
+    private void setStatus(UUID id, CheckoutStatus status) {
+        jdbc.update("UPDATE checkout.checkout_sessions SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                status.name(), id);
+    }
+
+    private CheckoutSession lock(UUID id) {
+        jdbc.queryForObject("SELECT id FROM checkout.checkout_sessions WHERE id = ? FOR UPDATE", UUID.class, id);
+        return load(id);
+    }
+
+    private CheckoutSession load(UUID id) {
+        List<CheckoutSession> sessions = jdbc.query("SELECT * FROM checkout.checkout_sessions WHERE id = ?",
+                (row, index) -> mapSession(row), id);
+        if (sessions.isEmpty()) {
+            throw new CheckoutNotFoundException("Checkout not found");
+        }
+        return sessions.getFirst();
+    }
+
+    private CheckoutSession mapSession(ResultSet row) throws SQLException {
+        UUID id = row.getObject("id", UUID.class);
+        List<CheckoutLine> lines = jdbc.query("""
+                SELECT * FROM checkout.checkout_lines WHERE checkout_id = ? ORDER BY product_id
+                """, (line, index) -> new CheckoutLine(line.getObject("id", UUID.class),
+                line.getObject("product_id", UUID.class), line.getString("product_name"),
+                line.getBigDecimal("unit_price"), line.getInt("quantity"),
+                line.getObject("reservation_id", UUID.class)), id);
+        return new CheckoutSession(id, row.getObject("cart_id", UUID.class),
+                CheckoutStatus.valueOf(row.getString("status")), row.getBigDecimal("amount"),
+                row.getString("currency"), row.getObject("order_id", UUID.class),
+                row.getObject("payment_attempt_id", UUID.class), row.getTimestamp("created_at").toInstant(),
+                row.getTimestamp("updated_at").toInstant(), lines);
+    }
+}
