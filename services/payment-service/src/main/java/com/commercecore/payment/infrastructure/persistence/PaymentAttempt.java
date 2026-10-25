@@ -1,0 +1,125 @@
+package com.commercecore.payment.infrastructure.persistence;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+import com.commercecore.payment.domain.InvalidPaymentInputException;
+import com.commercecore.payment.domain.InvalidPaymentStateException;
+import com.commercecore.payment.domain.PaymentStatus;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "payment_attempts", schema = "payment")
+public class PaymentAttempt {
+
+    @Id
+    @Column(name = "id", nullable = false, updatable = false)
+    private UUID id;
+
+    @Column(name = "order_id", nullable = false, updatable = false)
+    private UUID orderId;
+
+    @Column(name = "amount", nullable = false, precision = 19, scale = 4, updatable = false)
+    private BigDecimal amount;
+
+    @Column(name = "currency", nullable = false, length = 3, columnDefinition = "char(3)", updatable = false)
+    private String currency;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "status", nullable = false, length = 16)
+    private PaymentStatus status;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
+    protected PaymentAttempt() {
+        // Required for JPA field-based hydration.
+    }
+
+    public PaymentAttempt(UUID id, UUID orderId, BigDecimal amount, String currency, Instant createdAt, Instant updatedAt) {
+        if (orderId == null) {
+            throw new InvalidPaymentInputException("Order ID is required");
+        }
+        if (currency == null || !currency.matches("[A-Z]{3}")) {
+            throw new InvalidPaymentInputException("Currency must contain exactly three uppercase ASCII letters");
+        }
+        requireExactPositiveAmount(amount);
+        this.id = Objects.requireNonNull(id, "id must not be null");
+        this.orderId = orderId;
+        this.amount = amount;
+        this.currency = currency;
+        this.status = PaymentStatus.PENDING;
+        this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
+        this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt must not be null");
+    }
+
+    private void requireExactPositiveAmount(BigDecimal amount) {
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidPaymentInputException("Payment amount must be present and strictly positive");
+        }
+        try {
+            if (amount.setScale(4, RoundingMode.UNNECESSARY).precision() > 19) {
+                throw new InvalidPaymentInputException("Payment amount must fit NUMERIC(19,4) exactly");
+            }
+        } catch (ArithmeticException exception) {
+            throw new InvalidPaymentInputException("Payment amount must fit NUMERIC(19,4) without rounding", exception);
+        }
+    }
+
+    public void markSucceeded() {
+        requirePending();
+        status = PaymentStatus.SUCCEEDED;
+        updatedAt = Instant.now();
+    }
+
+    public void markFailed() {
+        requirePending();
+        status = PaymentStatus.FAILED;
+        updatedAt = Instant.now();
+    }
+
+    private void requirePending() {
+        if (status != PaymentStatus.PENDING) {
+            throw new InvalidPaymentStateException("Only a pending payment attempt can transition to a terminal state");
+        }
+    }
+
+    public UUID getId() {
+        return id;
+    }
+
+    public UUID getOrderId() {
+        return orderId;
+    }
+
+    public BigDecimal getAmount() {
+        return amount;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public PaymentStatus getStatus() {
+        return status;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+}
