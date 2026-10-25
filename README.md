@@ -25,8 +25,10 @@ GET by reservation ID, and POST `/{reservationId}/release` or `/{reservationId}/
 Reservations start ACTIVE and may become RELEASED or COMMITTED once. Reserve
 increases reserved stock only; release decreases it without creating stock;
 commit decreases both on-hand and reserved stock equally. Each operation is one
-local transaction. Sequential behavior is tested; concurrent overselling protection
-is not implemented yet. Set
+local transaction. PostgreSQL row locks serialize stock mutations per item and
+protect reservation terminal transitions. Real concurrent PostgreSQL tests verify
+anti-overselling and prevention of duplicate lifecycle effects. See
+[ADR 0004](docs/decisions/0004-inventory-pessimistic-locking.md). Set
 `INVENTORY_DB_URL` (default: `jdbc:postgresql://localhost:5432/commercecore_inventory`),
 `INVENTORY_DB_USERNAME`, and `INVENTORY_DB_PASSWORD`; credentials have no defaults.
 Hibernate DDL is disabled and Flyway history lives in `public`, following Catalog's

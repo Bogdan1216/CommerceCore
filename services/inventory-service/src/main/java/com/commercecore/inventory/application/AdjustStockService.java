@@ -22,7 +22,7 @@ public class AdjustStockService {
         if (command.quantityDelta() == 0) {
             throw new InvalidInventoryInputException("Quantity delta must not be zero");
         }
-        InventoryItem item = inventoryItemRepository.findByProductId(command.productId())
+        InventoryItem item = inventoryItemRepository.findByProductIdForUpdate(command.productId())
                 .orElseThrow(() -> new InventoryItemNotFoundException(command.productId()));
         item.adjustOnHandQuantity(command.quantityDelta());
         return inventoryItemRepository.saveAndFlush(item);

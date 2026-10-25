@@ -26,11 +26,11 @@ public class CommitReservationService {
         if (reservationId == null) {
             throw new InvalidInventoryInputException("Reservation ID is required");
         }
-        InventoryReservation reservation = reservationRepository.findById(reservationId)
+        InventoryReservation reservation = reservationRepository.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new ReservationNotFoundException(reservationId));
-        reservation.commit();
-        InventoryItem item = inventoryItemRepository.findByProductId(reservation.getProductId())
+        InventoryItem item = inventoryItemRepository.findByProductIdForUpdate(reservation.getProductId())
                 .orElseThrow(() -> new InventoryItemNotFoundException(reservation.getProductId()));
+        reservation.commit();
         item.commitReserved(reservation.getQuantity());
         inventoryItemRepository.save(item);
         return reservationRepository.saveAndFlush(reservation);
