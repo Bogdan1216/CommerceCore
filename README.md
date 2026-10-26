@@ -259,6 +259,19 @@ Unix/macOS/Linux:
 `validate` checks the reactor configuration; `verify` builds the parent and
 Catalog, Inventory, Cart, Order, Payment, Checkout, Identity, and Gateway modules and runs their tests.
 
+## Continuous integration
+
+The `CI` workflow verifies PRs targeting `main`, pushes to `main`, and manual runs
+on Ubuntu with Temurin Java 21 and the Maven Wrapper. It checks diff whitespace
+and runs the complete `clean verify` reactor, including PostgreSQL/Testcontainers,
+concurrency, recovery, JWT/JWKS and customer-ownership tests. No application or
+production secrets or separately running services are required; Stripe sandbox
+E2E remains manual. Dependabot proposes Maven and GitHub Actions updates weekly.
+
+CodeQL and Dependency Review are deferred: this private repository has no GitHub
+Code Security entitlement. Branch protection must be configured separately after
+the first successful GitHub run. See [CI configuration and prerequisites](docs/ci.md).
+
 ## Planned
 
 The intended architecture consists of independently deployable microservices.
@@ -277,7 +290,7 @@ contracts. Cross-service database access and shared domain entities are forbidde
 | `api-gateway` | External entry point and routing |
 
 Further technology roadmap: Redis, Kafka, Docker Compose, React, TypeScript,
-Prometheus, Grafana, distributed tracing, and GitHub Actions.
+Prometheus, Grafana, and distributed tracing.
 
 ## Repository layout
 
