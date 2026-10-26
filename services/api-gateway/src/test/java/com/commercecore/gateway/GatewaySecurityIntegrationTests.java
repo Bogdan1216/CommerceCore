@@ -8,10 +8,12 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.sun.net.httpserver.HttpServer;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -48,6 +50,17 @@ class GatewaySecurityIntegrationTests {
     @ValueSource(strings = {"register", "login", "refresh", "logout"})
     void shouldRoutePublicIdentityPosts(String endpoint) throws Exception {
         assertThat(request("POST", "/api/v1/auth/" + endpoint, null).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void shouldExposeOnlyBasicLocalHealthWithoutRoutingOperationalEndpoints() throws Exception {
+        int before = CALLS.get();
+        HttpResponse<String> health = request("GET", "/actuator/health", null);
+        assertThat(health.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<Map<String, Object>>read(health.body(), "$"))
+                .containsEntry("status", "UP").doesNotContainKeys("components", "details");
+        assertThat(request("GET", "/actuator/env", null).statusCode()).isEqualTo(401);
+        assertThat(CALLS.get()).isEqualTo(before);
     }
 
     @Test

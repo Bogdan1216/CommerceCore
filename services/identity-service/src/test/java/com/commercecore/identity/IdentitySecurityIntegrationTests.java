@@ -130,6 +130,15 @@ class IdentitySecurityIntegrationTests {
     }
 
     @Test
+    void shouldExposeOnlyBasicHealthWithoutAuthentication() {
+        HttpResponse<String> health = request("GET", "/actuator/health", null, null);
+        assertThat(health.statusCode()).isEqualTo(200);
+        assertThat(JsonPath.<Map<String, Object>>read(health.body(), "$"))
+                .containsEntry("status", "UP").doesNotContainKeys("components", "details");
+        assertThat(request("GET", "/actuator/env", null, null).statusCode()).isEqualTo(401);
+    }
+
+    @Test
     void shouldRegisterNormalizedUserWithAdaptivePasswordStorageAndNoCredentialsInResponse() {
         HttpResponse<String> response = register("  BuYeR@Example.Test  ", PASSWORD);
         assertThat(response.statusCode()).isEqualTo(201);

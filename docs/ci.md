@@ -12,6 +12,10 @@ The job uses GitHub-hosted `ubuntu-24.04`, Temurin Java 21, and:
 ./mvnw --batch-mode --no-transfer-progress clean verify
 ```
 
+It also validates root Compose using `docker compose --env-file .env.example config
+--quiet`; no real secrets or key files are needed for syntax validation. Image builds
+and distributed-stack smoke tests remain local to avoid duplicating Maven packaging.
+
 The complete reactor runs real PostgreSQL Testcontainers, including concurrency,
 outbox, recovery, Identity and Gateway security tests. Docker availability is
 checked first; missing infrastructure fails instead of skipping tests. No GitHub
@@ -102,7 +106,7 @@ settings have not been changed or verified here.
 
 Local verification cannot prove GitHub event delivery, cache behavior, hosted
 runner execution, Dependabot PR creation or branch-rule enforcement. Confirm them
-on the first GitHub PR. Docker Compose, CD, image/artifact publishing, SonarCloud,
+on the first GitHub PR. Compose runtime E2E, CD, image/artifact publishing, SonarCloud,
 extra linters and coverage gates remain outside this change.
 
 References: [secure workflow practices](https://docs.github.com/en/actions/reference/security/secure-use),

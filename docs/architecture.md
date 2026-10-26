@@ -7,7 +7,8 @@ Inventory, Cart, Order, Payment, Checkout, Identity, and API Gateway services. E
 persistence and Flyway migrations, with real PostgreSQL Testcontainers tests.
 Checkout and Identity use explicit JDBC transactions; Catalog, Inventory, Cart,
 Order and Payment use JPA. Gateway has no database.
-Frontend and provisioned runtime infrastructure remain future work. The sections
+Root Compose now provisions the current backend locally; frontend and production
+deployment remain future work. The sections
 below distinguish implemented capabilities from planned architecture and constraints.
 
 The architecture supports the project's portfolio and learning objective of
@@ -402,6 +403,17 @@ flowchart TB
 ```
 
 ## Customer authorization and internal trust
+
+The local Compose runtime uses one backend bridge network, with all applications
+on internal port 8080 and DNS-based HTTP/JWKS URLs. Only loopback Gateway (8087) and
+Payment (18086, for Stripe development) ports are published. One PostgreSQL 17
+server has seven databases, each owned by a distinct non-superuser service login;
+PUBLIC database access is revoked. Its named volume survives normal shutdown.
+This instantiates ADR 0002's logical database ownership without changing service
+boundaries. Each service runs its own Flyway migrations. Identity keys are generated
+once outside Git and mounted read-only. Health checks use basic Actuator HTTP and
+PostgreSQL readiness; startup ordering does not replace recovery/idempotency.
+See [local runtime](local-runtime.md) for setup, resource budgets and trust limits.
 
 The identity path is JWT.sub -> Cart.owner_user_id -> Checkout.customer_id ->
 Order.customer_id -> PaymentAttempt.customer_id. Checkout validates access to the
