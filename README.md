@@ -259,6 +259,25 @@ Unix/macOS/Linux:
 `validate` checks the reactor configuration; `verify` builds the parent and
 Catalog, Inventory, Cart, Order, Payment, Checkout, Identity, and Gateway modules and runs their tests.
 
+## Local Docker runtime
+
+The complete current backend can run through root `compose.yaml`. Copy
+`.env.example` to ignored `.env`, replace the local password placeholders, then run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\infrastructure\local\generate-identity-keys.ps1
+docker compose build
+docker compose up -d --wait --wait-timeout 300
+docker compose ps
+```
+
+Gateway is `http://localhost:8087`; only Gateway and a loopback-only Payment port
+for Stripe forwarding are published. Seven isolated databases/users share one
+PostgreSQL server and a persistent named volume. Normal startup requires no Stripe
+credentials. `docker compose down` preserves data; `down -v` deliberately deletes
+the local databases. See [local runtime setup and limits](docs/local-runtime.md)
+for prerequisites, key permissions, logs, optional Stripe and reset instructions.
+
 ## Continuous integration
 
 The `CI` workflow verifies PRs targeting `main`, pushes to `main`, and manual runs
@@ -289,7 +308,7 @@ contracts. Cross-service database access and shared domain entities are forbidde
 | `notification-service` | Customer notifications |
 | `api-gateway` | External entry point and routing |
 
-Further technology roadmap: Redis, Kafka, Docker Compose, React, TypeScript,
+Further technology roadmap: Redis, Kafka, React, TypeScript,
 Prometheus, Grafana, and distributed tracing.
 
 ## Repository layout

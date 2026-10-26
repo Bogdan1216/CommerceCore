@@ -1,0 +1,198 @@
+name: commercecore
+
+x-application: &application
+  init: true
+  mem_limit: 512m
+  networks: [backend]
+
+x-build: &build
+  context: .
+  dockerfile: infrastructure/docker/service.Dockerfile
+
+x-resource-security: &resource-security
+  IDENTITY_ISSUER: ${IDENTITY_JWT_ISSUER:-http://localhost:8087}
+  IDENTITY_JWKS_URI: http://identity-service:8080/.well-known/jwks.json
+  COMMERCECORE_API_AUDIENCE: ${IDENTITY_JWT_AUDIENCE:-commercecore-api}
+
+services:
+  postgres:
+    image: postgres:17.11-alpine3.24@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+    mem_limit: 512m
+    networks: [backend]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env}
+      CART_DB_PASSWORD: ${CART_DB_PASSWORD:?Set CART_DB_PASSWORD in .env}
+      CHECKOUT_DB_PASSWORD: ${CHECKOUT_DB_PASSWORD:?Set CHECKOUT_DB_PASSWORD in .env}
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in .env}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - type: bind
+        source: ./infrastructure/postgres/init-databases.sh
+        target: /docker-entrypoint-initdb.d/10-service-databases.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d postgres']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  identity-service:
+    <<: *application
+    image: commercecore/identity-service:local
+    build:
+      <<: *build
+      args:
+        MODULE: identity-service
+    depends_on: &database-ready
+      postgres:
+        condition: service_healthy
+    environment:
+      IDENTITY_DB_URL: jdbc:postgresql://postgres:5432/commercecore_identity
+      IDENTITY_DB_USERNAME: identity_user
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env}
+      IDENTITY_JWT_ISSUER: ${IDENTITY_JWT_ISSUER:-http://localhost:8087}
+      IDENTITY_JWT_AUDIENCE: ${IDENTITY_JWT_AUDIENCE:-commercecore-api}
+      IDENTITY_JWT_KEY_ID: ${IDENTITY_JWT_KEY_ID:?Set IDENTITY_JWT_KEY_ID in .env}
+      IDENTITY_JWT_PRIVATE_KEY_PATH: /run/identity/private.pem
+      IDENTITY_JWT_PUBLIC_KEY_PATH: /run/identity/public.pem
+    volumes:
+      - type: bind
+        source: ./.local/secrets/identity/private.pem
+        target: /run/identity/private.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./.local/secrets/identity/public.pem
+        target: /run/identity/public.pem
+        read_only: true
+        bind:
+          create_host_path: false
+
+  catalog-service:
+    <<: *application
+    image: commercecore/catalog-service:local
+    build:
+      <<: *build
+      args:
+        MODULE: catalog-service
+    depends_on: *database-ready
+    environment:
+      <<: *resource-security
+      CATALOG_DB_URL: jdbc:postgresql://postgres:5432/commercecore_catalog
+      CATALOG_DB_USERNAME: catalog_user
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env}
+
+  inventory-service:
+    <<: *application
+    image: commercecore/inventory-service:local
+    build:
+      <<: *build
+      args:
+        MODULE: inventory-service
+    depends_on: *database-ready
+    environment:
+      <<: *resource-security
+      INVENTORY_DB_URL: jdbc:postgresql://postgres:5432/commercecore_inventory
+      INVENTORY_DB_USERNAME: inventory_user
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env}
+
+  cart-service:
+    <<: *application
+    image: commercecore/cart-service:local
+    build:
+      <<: *build
+      args:
+        MODULE: cart-service
+    depends_on: *database-ready
+    environment:
+      <<: *resource-security
+      CART_DB_URL: jdbc:postgresql://postgres:5432/commercecore_cart
+      CART_DB_USERNAME: cart_user
+      CART_DB_PASSWORD: ${CART_DB_PASSWORD:?Set CART_DB_PASSWORD in .env}
+
+  checkout-service:
+    <<: *application
+    image: commercecore/checkout-service:local
+    build:
+      <<: *build
+      args:
+        MODULE: checkout-service
+    depends_on: *database-ready
+    environment:
+      <<: *resource-security
+      CHECKOUT_DB_URL: jdbc:postgresql://postgres:5432/commercecore_checkout
+      CHECKOUT_DB_USERNAME: checkout_user
+      CHECKOUT_DB_PASSWORD: ${CHECKOUT_DB_PASSWORD:?Set CHECKOUT_DB_PASSWORD in .env}
+      CART_SERVICE_URL: http://cart-service:8080
+      CATALOG_SERVICE_URL: http://catalog-service:8080
+      INVENTORY_SERVICE_URL: http://inventory-service:8080
+      ORDER_SERVICE_URL: http://order-service:8080
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+
+  order-service:
+    <<: *application
+    image: commercecore/order-service:local
+    build:
+      <<: *build
+      args:
+        MODULE: order-service
+    depends_on: *database-ready
+    environment:
+      <<: *resource-security
+      ORDER_DB_URL: jdbc:postgresql://postgres:5432/commercecore_order
+      ORDER_DB_USERNAME: order_user
+      ORDER_DB_PASSWORD: ${ORDER_DB_PASSWORD:?Set ORDER_DB_PASSWORD in .env}
+
+  payment-service:
+    <<: *application
+    image: commercecore/payment-service:local
+    build:
+      <<: *build
+      args:
+        MODULE: payment-service
+    depends_on: *database-ready
+    ports:
+      - '127.0.0.1:${PAYMENT_HOST_PORT:-18086}:8080'
+    environment:
+      <<: *resource-security
+      PAYMENT_DB_URL: jdbc:postgresql://postgres:5432/commercecore_payment
+      PAYMENT_DB_USERNAME: payment_user
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
+      CHECKOUT_SERVICE_URL: http://checkout-service:8080
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+
+  api-gateway:
+    <<: *application
+    image: commercecore/api-gateway:local
+    build:
+      <<: *build
+      args:
+        MODULE: api-gateway
+    ports:
+      - '127.0.0.1:${GATEWAY_HOST_PORT:-8087}:8080'
+    environment:
+      <<: *resource-security
+      IDENTITY_SERVICE_URL: http://identity-service:8080
+      CATALOG_SERVICE_URL: http://catalog-service:8080
+      INVENTORY_SERVICE_URL: http://inventory-service:8080
+      CART_SERVICE_URL: http://cart-service:8080
+      CHECKOUT_SERVICE_URL: http://checkout-service:8080
+      ORDER_SERVICE_URL: http://order-service:8080
+      PAYMENT_SERVICE_URL: http://payment-service:8080
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  postgres-data:

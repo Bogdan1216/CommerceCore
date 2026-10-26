@@ -1,6 +1,16 @@
 server:
   port: ${GATEWAY_PORT:8087}
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+
 spring:
   application:
     name: api-gateway

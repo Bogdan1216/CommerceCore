@@ -62,5 +62,8 @@ jobs:
       - name: Check Docker availability
         run: docker info --format '{{.ServerVersion}}'
 
+      - name: Validate local runtime configuration
+        run: docker compose --env-file .env.example config --quiet
+
       - name: Verify Maven reactor
         run: ./mvnw --batch-mode --no-transfer-progress clean verify
