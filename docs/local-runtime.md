@@ -9,8 +9,11 @@ to build the images. Keep Docker CLI on PATH. Allow at least 4 GB of Docker memo
 
 ## First startup
 
-From the repository root, copy the template and replace all nine password
+From the repository root, copy the template and replace all password and machine-client secret
 placeholders with distinct local values. Do not reuse deployment credentials.
+Generate two independent 32-byte machine secrets as described in
+[service security setup](service-security.md). Identity receives both registrations;
+Checkout and Payment each receive only their own credential.
 Use single-quoted `.env` values if a password contains Compose interpolation
 characters such as `$`; do not echo the file while configuring it.
 
@@ -189,8 +192,9 @@ not route this webhook. Its raw-body signature verification is unchanged.
 The direct Payment binding exposes that service's port to local processes, including
 its internal APIs; it is not a webhook-only firewall. Trust local users/processes.
 Other service ports and PostgreSQL are not published, but containers on the backend
-network still share the existing internal API trust boundary. No cryptographic
-service-to-service authentication is added; this is not zero trust. Stripe needs
+network can reach operational endpoints, but internal business APIs now require
+scoped service JWTs. Local HTTP does not encrypt those bearer credentials; this is
+not production transport security or zero trust. Stripe needs
 outbound Internet access, so the bridge network is not marked internal-only.
 
 The separate manual `StripeSandboxE2E` harness also needs host port 18086 by default.
@@ -201,5 +205,5 @@ CI validates Compose with `.env.example` and `config --quiet`, requiring no real
 secrets or key files. It retains the full Maven/Testcontainers gate. Building eight
 images or booting the distributed stack on every PR would duplicate packaging and
 increase runner cost, so system-level Compose E2E/image CI is deferred. Production
-deployment, TLS, service authentication, backups, distributed tracing, brokers and frontend
+deployment, TLS, mTLS, backups, distributed tracing, brokers and frontend
 remain out of scope.

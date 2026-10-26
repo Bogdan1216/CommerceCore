@@ -148,7 +148,8 @@ to trusted local processes. Other applications/PostgreSQL have no host bindings.
 
 Prometheus has no local authentication and Grafana uses local admin credentials.
 The backend bridge is trusted development networking, not production isolation or
-service identity. Service-to-service cryptographic authentication remains deferred.
+service identity. Internal business APIs now require separately scoped service JWTs;
+see [service security](service-security.md).
 Do not publish these ports on a public interface or treat these settings as a
 production deployment/security design.
 

@@ -104,6 +104,28 @@ class ResourceAuthorizationIntegrationTests {
                 .isInstanceOf(OrderIdentityConflictException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "user", "expired", "not-before", "issuer", "audience", "kind", "client", "roles", "key", "scope", "valid"})
+    void shouldSeparateMachineCapabilitiesFromCustomerAuthentication(String defect) throws Exception {
+        String token = switch (defect) {
+            case "missing" -> null;
+            case "user" -> TestIdentity.token(TestIdentity.CUSTOMER, "ADMIN");
+            case "scope" -> TestIdentity.serviceToken("ungranted.internal", "");
+            default -> TestIdentity.serviceToken("order.internal", defect);
+        };
+        int expected = defect.equals("valid") ? 404 : defect.equals("scope") ? 403 : 401;
+        var response = request("PUT", "/internal/v1/orders/22d75292-35a8-444e-9824-002cad56bd89/paid", "{\"checkoutId\":\"7c34dfc6-e578-462c-8284-86f7ed5355e3\"}", token);
+        assertThat(response.statusCode()).isEqualTo(expected);
+        if (expected == 401 || expected == 403) {
+            assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
+        }
+    }
+
+    @Test
+    void shouldRejectMachineIdentityOnCustomerApi() throws Exception {
+        assertThat(request("GET", "/api/v1/orders/0814fdea-d429-4b3c-a1fc-aa24ac46d60e", null, TestIdentity.serviceToken()).statusCode()).isEqualTo(401);
+    }
+
     @Test
     void shouldExposeOperationalMetricsWithoutOpeningSensitiveEndpoints() throws Exception {
         var metrics = request("GET", "/actuator/prometheus", null, null);

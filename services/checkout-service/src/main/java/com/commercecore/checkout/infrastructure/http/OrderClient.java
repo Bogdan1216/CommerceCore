@@ -8,6 +8,7 @@ import com.commercecore.checkout.application.CheckoutUnavailableException;
 import com.commercecore.checkout.application.FulfillmentIntegrityException;
 import com.commercecore.checkout.domain.CheckoutSession;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -21,7 +22,7 @@ public class OrderClient {
     public record PaidRequest(UUID checkoutId) { }
     private final RestClient client;
 
-    public OrderClient(RestClient.Builder builder, @Value("${commercecore.services.order}") String baseUrl) {
+    public OrderClient(@Qualifier("internalHttpBuilder") RestClient.Builder builder, @Value("${commercecore.services.order}") String baseUrl) {
         this.client = builder.clone().baseUrl(baseUrl).build();
     }
 

@@ -29,6 +29,9 @@ spring:
       fail-on-unknown-properties: true
 
 identity:
+  machine:
+    checkout-secret: ${CHECKOUT_SERVICE_CLIENT_SECRET}
+    payment-secret: ${PAYMENT_SERVICE_CLIENT_SECRET}
   jwt:
     issuer: ${IDENTITY_JWT_ISSUER:http://localhost:8086}
     audience: ${IDENTITY_JWT_AUDIENCE:commercecore-api}

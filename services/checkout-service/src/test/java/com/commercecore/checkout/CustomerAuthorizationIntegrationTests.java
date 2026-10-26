@@ -123,6 +123,28 @@ class CustomerAuthorizationIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM checkout.checkout_sessions", Long.class)).isZero();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "user", "expired", "not-before", "issuer", "audience", "kind", "client", "roles", "key", "scope", "valid"})
+    void shouldSeparateMachineCapabilitiesFromCustomerAuthentication(String defect) throws Exception {
+        String token = switch (defect) {
+            case "missing" -> null;
+            case "user" -> TestIdentity.token(TestIdentity.CUSTOMER, "ADMIN");
+            case "scope" -> TestIdentity.serviceToken("ungranted.internal", "");
+            default -> TestIdentity.serviceToken("checkout.internal", defect);
+        };
+        int expected = defect.equals("valid") ? 404 : defect.equals("scope") ? 403 : 401;
+        var response = send("PUT", "/internal/v1/checkouts/57758152-0d4f-4753-9040-a89d85d8e4cc/payment-succeeded", null, "{\"paymentAttemptId\":\"5df81605-6da3-4859-97e7-d0d5a6d032d8\",\"orderId\":\"8185a154-9c3b-405c-aaa5-ecee1e093814\"}", token);
+        assertThat(response.statusCode()).isEqualTo(expected);
+        if (expected == 401 || expected == 403) {
+            assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
+        }
+    }
+
+    @Test
+    void shouldRejectMachineIdentityOnCustomerApi() throws Exception {
+        assertThat(send("GET", "/api/v1/checkouts/d0f31c84-d96e-4055-8fd7-77684dca46c7", null, null, TestIdentity.serviceToken()).statusCode()).isEqualTo(401);
+    }
+
     @Test
     void shouldExposeOperationalMetricsWithoutCustomerAuthentication() throws Exception {
         var metrics = send("GET", "/actuator/prometheus", null, null, null);

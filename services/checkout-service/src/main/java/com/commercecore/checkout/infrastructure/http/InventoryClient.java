@@ -8,6 +8,7 @@ import com.commercecore.checkout.application.InsufficientStockException;
 import com.commercecore.checkout.application.FulfillmentIntegrityException;
 import com.commercecore.checkout.domain.CheckoutLine;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -21,7 +22,7 @@ public class InventoryClient {
     public record Reservation(UUID id, UUID productId, int quantity, String status) { }
     private final RestClient client;
 
-    public InventoryClient(RestClient.Builder builder, @Value("${commercecore.services.inventory}") String baseUrl) {
+    public InventoryClient(@Qualifier("internalHttpBuilder") RestClient.Builder builder, @Value("${commercecore.services.inventory}") String baseUrl) {
         this.client = builder.clone().baseUrl(baseUrl).build();
     }
 

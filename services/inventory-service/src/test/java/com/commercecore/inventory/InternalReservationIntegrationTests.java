@@ -284,7 +284,7 @@ class InternalReservationIntegrationTests {
     private HttpResponse<String> request(String path, String body) {
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
-                    .timeout(Duration.ofSeconds(20)).header("Content-Type", "application/json")
+                    .timeout(Duration.ofSeconds(20)).header("Authorization", "Bearer " + TestIdentity.serviceToken()).header("Content-Type", "application/json")
                     .PUT(body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body)).build();
             return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
         } catch (java.io.IOException exception) {

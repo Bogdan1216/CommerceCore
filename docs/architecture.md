@@ -351,8 +351,8 @@ span Stripe or other remote calls.
 
 Payment receives amounts only from this internal trusted backend flow; public
 Checkout input cannot supply prices or totals. These internal HTTP endpoints
-are not authenticated/authorized yet. Deployment must restrict access; the
-`internal` path is not a security mechanism. Checkout never stores/logs clientSecret.
+require scoped service JWTs from Identity, independently of user authentication.
+The `internal` path and network location are not service identity. Checkout never stores/logs clientSecret.
 Stripe retains its existing UUID idempotency, signature verification and webhook
 authority. Internal PUT `/internal/v1/checkouts/{id}/payment-succeeded` validates
 the persisted payment/order identities, records payment confirmation, and resumes
@@ -428,10 +428,29 @@ references, without cross-service foreign keys or invented backfill IDs. Current
 fresh-development migrations fail on populated unowned databases; an explicit
 legacy-data ownership migration plan is required before deployment there.
 
-Resource services intentionally permit direct internal workflow ingress without user
-JWT. Those ports require trusted network isolation. Gateway exclusion alone does not
-secure a directly exposed service port. Service-to-service cryptographic authentication,
-mTLS and client credentials remain deferred; this is not a zero-trust architecture.
+Resource services protect internal workflow ingress using separately validated
+service JWTs and domain scopes. User JWTs cannot authorize internal work, and service
+JWTs cannot become customers. Identity issues Client Credentials tokens internally;
+Gateway never routes that endpoint. Network isolation remains defense in depth;
+local HTTP, in-memory authorization storage and bearer replay remain deployment
+limits. See [service security](service-security.md) and
+[ADR 0011](decisions/0011-internal-service-oauth2.md) for the current caller graph,
+scope matrix and Identity/Checkout/Payment diagram. mTLS and production TLS remain
+deferred; this is not a zero-trust platform.
+
+## Internal service identity
+
+```mermaid
+flowchart TD
+    identity[Identity: signed machine JWT issuance]
+    checkout[Checkout] -->|client_credentials| identity
+    payment[Payment] -->|client_credentials| identity
+    checkout -->|cart.internal| cart[Cart consumption]
+    checkout -->|inventory.internal| inventory[Inventory reservations]
+    checkout -->|order.internal| order[Order initialization / paid]
+    checkout -->|payment.internal| payment
+    payment -->|checkout.internal| checkout
+```
 
 ## Data ownership
 

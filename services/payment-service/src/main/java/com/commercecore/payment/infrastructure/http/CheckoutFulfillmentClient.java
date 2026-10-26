@@ -10,6 +10,7 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.stereotype.Component;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
@@ -22,8 +23,9 @@ public class CheckoutFulfillmentClient {
     private final RestClient client;
 
     @Autowired
-    public CheckoutFulfillmentClient(@Value("${commercecore.checkout.url}") String url) {
-        this(builder(), url);
+    public CheckoutFulfillmentClient(@Value("${commercecore.checkout.url}") String url,
+            ClientHttpRequestInterceptor machineAuthentication) {
+        this(builder().requestInterceptor(machineAuthentication), url);
     }
 
     public CheckoutFulfillmentClient(RestClient.Builder builder, String url) {

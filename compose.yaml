@@ -61,6 +61,8 @@ services:
       IDENTITY_JWT_ISSUER: ${IDENTITY_JWT_ISSUER:-http://localhost:8087}
       IDENTITY_JWT_AUDIENCE: ${IDENTITY_JWT_AUDIENCE:-commercecore-api}
       IDENTITY_JWT_KEY_ID: ${IDENTITY_JWT_KEY_ID:?Set IDENTITY_JWT_KEY_ID in .env}
+      CHECKOUT_SERVICE_CLIENT_SECRET: ${CHECKOUT_SERVICE_CLIENT_SECRET:?Set CHECKOUT_SERVICE_CLIENT_SECRET in .env}
+      PAYMENT_SERVICE_CLIENT_SECRET: ${PAYMENT_SERVICE_CLIENT_SECRET:?Set PAYMENT_SERVICE_CLIENT_SECRET in .env}
       IDENTITY_JWT_PRIVATE_KEY_PATH: /run/identity/private.pem
       IDENTITY_JWT_PUBLIC_KEY_PATH: /run/identity/public.pem
     volumes:
@@ -129,6 +131,8 @@ services:
     depends_on: *database-ready
     environment:
       <<: *resource-security
+      INTERNAL_TOKEN_URI: http://identity-service:8080/oauth2/token
+      CHECKOUT_SERVICE_CLIENT_SECRET: ${CHECKOUT_SERVICE_CLIENT_SECRET:?Set CHECKOUT_SERVICE_CLIENT_SECRET in .env}
       CHECKOUT_DB_URL: jdbc:postgresql://postgres:5432/commercecore_checkout
       CHECKOUT_DB_USERNAME: checkout_user
       CHECKOUT_DB_PASSWORD: ${CHECKOUT_DB_PASSWORD:?Set CHECKOUT_DB_PASSWORD in .env}
@@ -164,6 +168,8 @@ services:
       - '127.0.0.1:${PAYMENT_HOST_PORT:-18086}:8080'
     environment:
       <<: *resource-security
+      INTERNAL_TOKEN_URI: http://identity-service:8080/oauth2/token
+      PAYMENT_SERVICE_CLIENT_SECRET: ${PAYMENT_SERVICE_CLIENT_SECRET:?Set PAYMENT_SERVICE_CLIENT_SECRET in .env}
       PAYMENT_DB_URL: jdbc:postgresql://postgres:5432/commercecore_payment
       PAYMENT_DB_USERNAME: payment_user
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Set PAYMENT_DB_PASSWORD in .env}
