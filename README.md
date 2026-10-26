@@ -271,12 +271,22 @@ docker compose up -d --wait --wait-timeout 300
 docker compose ps
 ```
 
-Gateway is `http://localhost:8087`; only Gateway and a loopback-only Payment port
-for Stripe forwarding are published. Seven isolated databases/users share one
-PostgreSQL server and a persistent named volume. Normal startup requires no Stripe
+Gateway is `http://localhost:8087`. Gateway and a loopback-only Payment port
+for Stripe forwarding are published alongside loopback Prometheus (9090) and Grafana
+(3000). Seven isolated databases/users share one PostgreSQL server and a persistent named volume. Normal startup requires no Stripe
 credentials. `docker compose down` preserves data; `down -v` deliberately deletes
 the local databases. See [local runtime setup and limits](docs/local-runtime.md)
 for prerequisites, key permissions, logs, optional Stripe and reset instructions.
+
+## Observability
+
+The local stack includes native ECS JSON application logs, safe `X-Correlation-Id`
+propagation, Actuator health/Prometheus, and a provisioned **CommerceCore Overview**
+Grafana dashboard. Prometheus scrapes all eight applications directly. Grafana uses
+private local admin credentials from `.env`; monitoring ports are loopback-only.
+Selected Checkout/outbox counters preserve transaction and retry semantics.
+This is local metrics/correlation, with no tracing, centralized log storage or alerts.
+See [observability setup, metric semantics and trust limits](docs/observability.md).
 
 ## Continuous integration
 
@@ -309,7 +319,7 @@ contracts. Cross-service database access and shared domain entities are forbidde
 | `api-gateway` | External entry point and routing |
 
 Further technology roadmap: Redis, Kafka, React, TypeScript,
-Prometheus, Grafana, and distributed tracing.
+and distributed tracing.
 
 ## Repository layout
 

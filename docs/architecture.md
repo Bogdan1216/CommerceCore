@@ -405,8 +405,9 @@ flowchart TB
 ## Customer authorization and internal trust
 
 The local Compose runtime uses one backend bridge network, with all applications
-on internal port 8080 and DNS-based HTTP/JWKS URLs. Only loopback Gateway (8087) and
-Payment (18086, for Stripe development) ports are published. One PostgreSQL 17
+on internal port 8080 and DNS-based HTTP/JWKS URLs. Loopback Gateway (8087),
+Payment (18086, for Stripe development), Prometheus (9090) and Grafana (3000) ports
+are published. One PostgreSQL 17
 server has seven databases, each owned by a distinct non-superuser service login;
 PUBLIC database access is revoked. Its named volume survives normal shutdown.
 This instantiates ADR 0002's logical database ownership without changing service
@@ -518,3 +519,16 @@ and partial failures must leave the system recoverable. The mechanisms for
 achieving these guarantees for payment failure/cancellation remain future work.
 Payment success already uses the outbox and forward recovery described above;
 fulfillment failure after successful payment must not be treated as payment rollback.
+
+## Local observability
+
+All eight applications expose health and Prometheus metrics on their own ports.
+Prometheus scrapes backend Docker DNS directly; Gateway never proxies downstream
+Actuator. Grafana provisions one datasource and CommerceCore Overview dashboard.
+Business services do not depend on either monitoring container. Native Boot ECS
+console JSON and safe synchronous `X-Correlation-Id` propagation support local
+investigation; asynchronous outbox work uses existing business identifiers.
+Selected committed Checkout transitions and recorded outbox delivery outcomes
+provide low-cardinality telemetry without changing workflow/transaction semantics.
+This is local metrics and correlation, not distributed tracing or production
+monitoring. See [observability](observability.md) for exact semantics and trust limits.

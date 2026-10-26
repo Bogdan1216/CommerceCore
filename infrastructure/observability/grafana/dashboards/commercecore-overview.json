@@ -1,0 +1,452 @@
+{
+  "uid": "commercecore-overview",
+  "title": "CommerceCore Overview",
+  "description": "Local backend metrics. Correlation IDs are in Docker JSON logs, never metric labels.",
+  "tags": [
+    "commercecore"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "15s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Scrape availability",
+      "type": "stat",
+      "description": "Each application scrape: 1 = UP, 0 = DOWN.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up",
+          "legendFormat": "{{job}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "HTTP requests / second",
+      "type": "timeseries",
+      "description": "Non-operational HTTP traffic; rate needs at least two scrapes.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (application) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\"}[5m]))",
+          "legendFormat": "{{application}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "HTTP 4xx / 5xx per second",
+      "type": "timeseries",
+      "description": "Error response rates, not fractions. Zero fill only for applications with observed HTTP traffic.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (application) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\",status=~\"4..\"}[5m])) or on (application) (0 * sum by (application) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\"}[5m])))",
+          "legendFormat": "{{application}} 4xx",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (application) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\",status=~\"5..\"}[5m])) or on (application) (0 * sum by (application) (rate(http_server_requests_seconds_count{uri!~\"/actuator.*\"}[5m])))",
+          "legendFormat": "{{application}} 5xx",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "HTTP p95 latency",
+      "type": "timeseries",
+      "description": "Aggregated histogram estimate, not a client-computed percentile. No requests means no meaningful percentile.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (application, le) (rate(http_server_requests_seconds_bucket{uri!~\"/actuator.*\"}[5m])))",
+          "legendFormat": "{{application}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "JVM heap utilization",
+      "type": "timeseries",
+      "description": "Heap used divided by maximum heap. Container memory also includes native memory.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (application) (jvm_memory_used_bytes{area=\"heap\"}) / sum by (application) (jvm_memory_max_bytes{area=\"heap\"})",
+          "legendFormat": "{{application}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Process CPU utilization",
+      "type": "timeseries",
+      "description": "JVM process CPU utilization reported by Micrometer.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_cpu_usage",
+          "legendFormat": "{{application}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Database pool connections",
+      "type": "timeseries",
+      "description": "Seven database-backed services; Gateway has no datasource. Pending connections can indicate pressure.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active",
+          "legendFormat": "{{application}} active",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "hikaricp_connections_idle",
+          "legendFormat": "{{application}} idle",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "hikaricp_connections_pending",
+          "legendFormat": "{{application}} pending",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Checkout committed transitions (process lifetime)",
+      "type": "stat",
+      "description": "Selected durable transitions only. unplanned_rejected is CREATED to FAILED, not all checkout failures. Reset on application restart.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (transition) (commercecore_checkout_transitions_total)",
+          "legendFormat": "{{transition}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Payment outbox attempts and results (process lifetime)",
+      "type": "stat",
+      "description": "Attempts count committed claims before delivery. Results count recorded outcomes; retries count as separate attempts. Zero while idle is expected. Reset on restart.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 16
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "commercecore_payment_outbox_attempts_total",
+          "legendFormat": "attempts",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "commercecore_payment_outbox_results_total",
+          "legendFormat": "{{outcome}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    }
+  ]
+}

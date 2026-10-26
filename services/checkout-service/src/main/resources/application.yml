@@ -27,10 +27,16 @@ commercecore:
     payment: ${PAYMENT_SERVICE_URL:http://localhost:8084}
 
 management:
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
 
 logging:
   level:

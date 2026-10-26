@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import com.commercecore.payment.application.outbox.PaymentDeliveryException;
 import com.commercecore.payment.infrastructure.persistence.PaymentOutboxStore.Claim;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -26,7 +27,11 @@ public class CheckoutFulfillmentClient {
     }
 
     public CheckoutFulfillmentClient(RestClient.Builder builder, String url) {
-        client = builder.baseUrl(url).build();
+        client = builder.baseUrl(url).requestInterceptor((request, body, execution) -> {
+            String id = MDC.get("correlationId");
+            if (id != null) request.getHeaders().set("X-Correlation-Id", id);
+            return execution.execute(request, body);
+        }).build();
     }
 
     private static RestClient.Builder builder() {

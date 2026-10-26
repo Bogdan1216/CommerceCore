@@ -6,6 +6,7 @@ import java.util.UUID;
 import com.commercecore.payment.application.outbox.PaymentDeliveryException;
 import com.commercecore.payment.infrastructure.http.CheckoutFulfillmentClient;
 import com.commercecore.payment.infrastructure.persistence.PaymentOutboxStore.Claim;
+import org.slf4j.MDC;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -25,6 +26,26 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 
 class CheckoutFulfillmentClientTests {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldPropagateOnlyExistingSynchronousContext(boolean synchronous) {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        CheckoutFulfillmentClient client = new CheckoutFulfillmentClient(builder, "http://checkout");
+        server.expect(requestTo(url())).andExpect(request -> {
+            assertThat(request.getHeaders().getFirst("X-Correlation-Id"))
+                    .isEqualTo(synchronous ? "outbound-123" : null);
+            assertThat(request.getHeaders().getFirst("Authorization")).isNull();
+        }).andRespond(withStatus(HttpStatus.NO_CONTENT));
+        try {
+            if (synchronous) MDC.put("correlationId", "outbound-123");
+            client.notifyPaymentSucceeded(claim);
+        } finally {
+            MDC.remove("correlationId");
+        }
+        server.verify();
+    }
+
     private final Claim claim = new Claim(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
             UUID.randomUUID(), UUID.randomUUID(), 1);
 

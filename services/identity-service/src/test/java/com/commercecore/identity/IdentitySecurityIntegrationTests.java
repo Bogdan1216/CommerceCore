@@ -135,6 +135,9 @@ class IdentitySecurityIntegrationTests {
         assertThat(health.statusCode()).isEqualTo(200);
         assertThat(JsonPath.<Map<String, Object>>read(health.body(), "$"))
                 .containsEntry("status", "UP").doesNotContainKeys("components", "details");
+        var metrics = request("GET", "/actuator/prometheus", null, null);
+        assertThat(metrics.statusCode()).isEqualTo(200);
+        assertThat(metrics.body()).contains("jvm_memory_used_bytes", "hikaricp_connections_active");
         assertThat(request("GET", "/actuator/env", null, null).statusCode()).isEqualTo(401);
     }
 

@@ -123,6 +123,14 @@ class CustomerAuthorizationIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM checkout.checkout_sessions", Long.class)).isZero();
     }
 
+    @Test
+    void shouldExposeOperationalMetricsWithoutCustomerAuthentication() throws Exception {
+        var metrics = send("GET", "/actuator/prometheus", null, null, null);
+        assertThat(metrics.statusCode()).isEqualTo(200);
+        assertThat(metrics.body()).contains("jvm_memory_used_bytes", "hikaricp_connections_active");
+        assertThat(send("GET", "/actuator/env", null, null, null).statusCode()).isEqualTo(401);
+    }
+
     private HttpResponse<String> get(UUID id, String token) throws Exception {
         return send("GET", "/api/v1/checkouts/" + id, null, null, token);
     }

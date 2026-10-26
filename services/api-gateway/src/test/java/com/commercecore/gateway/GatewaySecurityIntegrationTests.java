@@ -59,6 +59,9 @@ class GatewaySecurityIntegrationTests {
         assertThat(health.statusCode()).isEqualTo(200);
         assertThat(JsonPath.<Map<String, Object>>read(health.body(), "$"))
                 .containsEntry("status", "UP").doesNotContainKeys("components", "details");
+        var metrics = request("GET", "/actuator/prometheus", null);
+        assertThat(metrics.statusCode()).isEqualTo(200);
+        assertThat(metrics.body()).contains("jvm_memory_used_bytes");
         assertThat(request("GET", "/actuator/env", null).statusCode()).isEqualTo(401);
         assertThat(CALLS.get()).isEqualTo(before);
     }
@@ -122,11 +125,46 @@ class GatewaySecurityIntegrationTests {
         assertThat(CALLS.get()).isEqualTo(before);
     }
 
+    @Test
+    void shouldGeneratePreserveAndReplaceCorrelationIdsAcrossTheActualGateway() throws Exception {
+        for (String supplied : java.util.Arrays.asList(null, "client-123", "bad value", "x".repeat(65))) {
+            var response = request("GET", "/api/v1/products", null, supplied);
+            assertThat(response.statusCode()).isEqualTo(200);
+            String effective = response.headers().firstValue("X-Correlation-Id").orElseThrow();
+            assertThat(response.headers().firstValue("X-Test-Correlation-Id")).contains(effective);
+            if ("client-123".equals(supplied)) assertThat(effective).isEqualTo(supplied);
+            else assertThat(java.util.UUID.fromString(effective).toString()).isEqualTo(effective);
+        }
+    }
+
+    @Test
+    void shouldKeepConcurrentReactiveRequestsIsolated() throws Exception {
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            var calls = java.util.stream.IntStream.range(0, 16).mapToObj(index -> {
+                String id = "parallel-" + index;
+                var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/products"))
+                        .header("X-Correlation-Id", id).timeout(Duration.ofSeconds(15)).GET().build();
+                return client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).thenAccept(response -> {
+                    assertThat(response.statusCode()).isEqualTo(200);
+                    assertThat(response.headers().firstValue("X-Correlation-Id")).contains(id);
+                    assertThat(response.headers().firstValue("X-Test-Correlation-Id")).contains(id);
+                });
+            }).toList();
+            java.util.concurrent.CompletableFuture.allOf(calls.toArray(java.util.concurrent.CompletableFuture[]::new))
+                    .get(20, java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
+
     private HttpResponse<String> request(String method, String path, String token) throws Exception {
+        return request(method, path, token, null);
+    }
+
+    private HttpResponse<String> request(String method, String path, String token, String correlation) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")
                 .header("X-User-Id", TestIdentity.OTHER.toString()).header("X-Roles", "ADMIN")
                 .header("X-Authenticated-User", "spoofed").header("X-Username", "spoofed");
+        if (correlation != null) request.header("X-Correlation-Id", correlation);
         if (token != null) request.header("Authorization", "Bearer " + token);
         request.method(method, method.equals("POST") || method.equals("PUT") ? HttpRequest.BodyPublishers.ofString("{}")
                 : HttpRequest.BodyPublishers.noBody());
@@ -146,6 +184,7 @@ class GatewaySecurityIntegrationTests {
                         .anyMatch(header -> exchange.getRequestHeaders().containsKey(header)));
                 exchange.getRequestBody().readAllBytes();
                 byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("X-Test-Correlation-Id", exchange.getRequestHeaders().getFirst("X-Correlation-Id"));
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);
                 try (var output = exchange.getResponseBody()) { output.write(body); }
