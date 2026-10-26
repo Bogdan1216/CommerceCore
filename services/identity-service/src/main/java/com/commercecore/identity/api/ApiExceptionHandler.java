@@ -3,6 +3,7 @@ package com.commercecore.identity.api;
 import com.commercecore.identity.application.AuthenticationFailedException;
 import com.commercecore.identity.application.DuplicateEmailException;
 import com.commercecore.identity.application.InvalidIdentityInputException;
+import com.commercecore.identity.application.NotificationContactNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -34,6 +35,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<ProblemDetail> unauthenticated() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .body(problem(HttpStatus.UNAUTHORIZED, "Authentication failed", "Authentication credentials are invalid."));
+    }
+
+    @ExceptionHandler(NotificationContactNotFoundException.class)
+    public ProblemDetail missingNotificationContact() {
+        return problem(HttpStatus.NOT_FOUND, "Notification contact not found", "No notification contact exists for the requested user.");
     }
 
     @ExceptionHandler(DuplicateEmailException.class)

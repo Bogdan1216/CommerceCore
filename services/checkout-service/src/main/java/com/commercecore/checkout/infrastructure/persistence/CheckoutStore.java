@@ -27,12 +27,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class CheckoutStore {
     private static final Logger LOGGER = LoggerFactory.getLogger(CheckoutStore.class);
     private final JdbcTemplate jdbc;
+    private final CheckoutNotificationOutboxStore notifications;
     private final Counter paymentPending;
     private final Counter completed;
     private final Counter unplannedRejected;
 
-    public CheckoutStore(JdbcTemplate jdbc, MeterRegistry meters) {
+    public CheckoutStore(JdbcTemplate jdbc, MeterRegistry meters, CheckoutNotificationOutboxStore notifications) {
         this.jdbc = jdbc;
+        this.notifications = notifications;
         paymentPending = meters.counter("commercecore.checkout.transitions", "transition", "payment_pending");
         completed = meters.counter("commercecore.checkout.transitions", "transition", "completed");
         unplannedRejected = meters.counter("commercecore.checkout.transitions", "transition", "unplanned_rejected");
@@ -145,7 +147,10 @@ public class CheckoutStore {
         if (current.status() == expected) {
             setStatus(id, next);
             if (next == CheckoutStatus.PAYMENT_PENDING) recordAfterCommit(paymentPending, id, next);
-            if (next == CheckoutStatus.COMPLETED) recordAfterCommit(completed, id, next);
+            if (next == CheckoutStatus.COMPLETED) {
+                notifications.enqueueCompleted(id);
+                recordAfterCommit(completed, id, next);
+            }
         } else if (current.status() != next && !isFurtherAlong(current.status(), next)) {
             throw new CheckoutConflictException("Checkout cannot continue from its current state");
         }

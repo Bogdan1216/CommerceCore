@@ -28,6 +28,7 @@
         <module>services/checkout-service</module>
         <module>services/identity-service</module>
         <module>services/api-gateway</module>
+        <module>services/notification-service</module>
     </modules>
 
     <properties>

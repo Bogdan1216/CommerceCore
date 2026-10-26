@@ -1,7 +1,7 @@
 # Local Docker runtime
 
-This Compose stack runs the eight backend services, PostgreSQL, Prometheus and
-Grafana. It is local infrastructure, not a production deployment. Use Docker Desktop with Linux
+This Compose stack runs the nine backend services, PostgreSQL, Prometheus,
+Grafana and Mailpit (13 containers). It is local infrastructure, not a production deployment. Use Docker Desktop with Linux
 containers (or Docker Engine on Linux), Docker Compose v2.20+ and PowerShell for
 the supplied key-generation helper. Java/Maven/OpenSSL on the host are not required
 to build the images. Keep Docker CLI on PATH. Allow at least 4 GB of Docker memory;
@@ -11,9 +11,9 @@ to build the images. Keep Docker CLI on PATH. Allow at least 4 GB of Docker memo
 
 From the repository root, copy the template and replace all password and machine-client secret
 placeholders with distinct local values. Do not reuse deployment credentials.
-Generate two independent 32-byte machine secrets as described in
-[service security setup](service-security.md). Identity receives both registrations;
-Checkout and Payment each receive only their own credential.
+Generate three independent 32-byte machine secrets as described in
+[service security setup](service-security.md). Identity receives all three registrations;
+Checkout, Payment and Notification each receive only their own credential.
 Use single-quoted `.env` values if a password contains Compose interpolation
 characters such as `$`; do not echo the file while configuring it.
 
@@ -74,10 +74,11 @@ names distinguish destinations without changing normal non-Docker defaults.
 | --- | --- | --- |
 | `api-gateway` | `127.0.0.1:8087` | Normal customer entry point |
 | `payment-service` | `127.0.0.1:18086` | Local Stripe CLI forwarding only |
-| Identity, Catalog, Inventory, Cart, Checkout, Order | None | Reachable on the backend bridge network |
+| Identity, Catalog, Inventory, Cart, Checkout, Order, Notification | None | Reachable on the backend bridge network |
 | `postgres` | None | Service databases, inspected with `compose exec` |
 | `prometheus` | `127.0.0.1:9090` | Local metrics and target inspection |
 | `grafana` | `127.0.0.1:3000` | Local provisioned metrics dashboard |
+| `mailpit` | `127.0.0.1:8025` | Controlled local email inbox; SMTP 1025 stays internal |
 
 `GATEWAY_HOST_PORT` and `PAYMENT_HOST_PORT` can override the host ports. The Gateway
 URL is `http://localhost:8087` by default. Gateway routes point to each service's
@@ -108,6 +109,7 @@ ADR 0002. There is no shared application login or cross-service foreign key.
 | Checkout | `commercecore_checkout` | `checkout_user` |
 | Order | `commercecore_order` | `order_user` |
 | Payment | `commercecore_payment` | `payment_user` |
+| Notification | `commercecore_notification` | `notification_user` |
 
 The first empty-volume startup executes `infrastructure/postgres/init-databases.sh`.
 It creates only roles/databases and revokes PUBLIC database access. psql consumes
@@ -164,7 +166,7 @@ These are local budgets, not GC or production sizing recommendations. Increase
 Docker Desktop memory if the full stack competes with other workloads.
 
 PostgreSQL health uses `pg_isready` over TCP, avoiding its temporary initialization
-socket. The seven database-backed applications depend only on PostgreSQL health.
+socket. The eight database-backed applications depend only on PostgreSQL health.
 Gateway has no startup dependency on downstreams. Existing remote failure/recovery
 semantics remain necessary: startup order does not guarantee runtime availability.
 
@@ -202,8 +204,39 @@ Stop Compose before following [its instructions](stripe-sandbox-e2e.md), or choo
 a different Compose Payment host port. No sandbox purchase is automated here.
 
 CI validates Compose with `.env.example` and `config --quiet`, requiring no real
-secrets or key files. It retains the full Maven/Testcontainers gate. Building eight
+secrets or key files. It retains the full Maven/Testcontainers gate. Building nine
 images or booting the distributed stack on every PR would duplicate packaging and
 increase runner cost, so system-level Compose E2E/image CI is deferred. Production
 deployment, TLS, mTLS, backups, distributed tracing, brokers and frontend
 remain out of scope.
+
+## Notification and local email
+
+Mailpit uses the official `axllent/mailpit:v1.32.0` image pinned to multi-platform
+SHA-256 `0790692be935ea4420d085694f7985b1f692ca6a8771ab0e0bd8ba75ac180498`.
+Notification sends to `mailpit:1025` without external relay or production credentials.
+Open `http://localhost:8025` (override `MAILPIT_HOST_PORT`) to inspect controlled
+local mail. Its inbox is bounded to 100 messages and intentionally ephemeral;
+durable delivery state lives in PostgreSQL. Mailpit UI has no authentication: keep
+the loopback binding and use test recipients. Notification has no host port or
+Gateway route. Its DB health does not probe SMTP: provider outages remain durable
+retry work, not a reason to mark the running service unhealthy.
+
+For an existing volume provisioned before Notification, privately add the new
+`NOTIFICATION_DB_PASSWORD` and distinct `NOTIFICATION_SERVICE_CLIENT_SECRET`
+from `.env.example`. Preserve every existing secret. Recreate PostgreSQL so it
+receives the additional environment variable and read-only provisioning script,
+then add only the missing database/login without deleting old data:
+
+```powershell
+docker compose up -d --wait postgres
+docker compose exec -T postgres psql --username postgres --dbname postgres --set ON_ERROR_STOP=1 --file /run/commercecore/create-notification-database.sql
+docker compose build
+docker compose up -d --wait --wait-timeout 300
+```
+
+The focused provisioning script is idempotent and does not rotate an existing
+login password. Fresh-volume initialization invokes the same script automatically.
+Restart Prometheus after changing its mounted target configuration. Notification
+needs neither Identity nor Mailpit availability to start; worker retries handle
+runtime outages. See [notification recovery and guarantees](notifications.md).

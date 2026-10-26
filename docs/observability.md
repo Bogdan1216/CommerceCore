@@ -57,7 +57,7 @@ oversized or unsafe values are replaced with a generated UUID. The effective ID
 is returned in the response and forwarded by Gateway and existing synchronous
 Checkout/Payment HTTP clients. Valid inputs are not silently normalized.
 
-Seven Servlet services put `correlationId` in MDC for the filter chain and remove
+Eight Servlet services put `correlationId` in MDC for the filter chain and remove
 it in `finally`, including failures. Gateway uses request-local reactive exchange
 state and explicit structured log fields, without MDC/ThreadLocal or global hooks.
 Request completion logs include the correlation ID and method, excluding Actuator
@@ -90,10 +90,10 @@ or new log aggregation service is enabled.
 
 ## Metrics and dashboard
 
-All eight applications use Boot-managed `micrometer-registry-prometheus` and a
+All nine applications use Boot-managed `micrometer-registry-prometheus` and a
 stable `application` tag from `spring.application.name`. Standard exports cover
 HTTP request count/status/duration, JVM heap/nonheap, GC, threads, process CPU and
-uptime. Seven database services expose Hikari active/idle/pending connections;
+uptime. Eight database services expose Hikari active/idle/pending connections;
 Gateway intentionally has no pool.
 
 `management.metrics.distribution.percentiles-histogram.http.server.requests=true`
@@ -108,7 +108,7 @@ histogram_quantile(0.95, sum by (application, le) (
 ))
 ```
 
-The nine panels show scrape availability; request rate; 4xx/5xx response rates;
+The eleven panels show scrape availability; request rate; 4xx/5xx response rates;
 p95 latency; heap utilization; process CPU; JDBC pool usage; selected committed
 Checkout transitions; and Payment outbox attempts/results. Error panels show rates,
 not percentages. Rates require two scrapes. Idle services may have no non-operational
@@ -125,8 +125,7 @@ Custom counters (Prometheus export names):
 
 Checkout counters update after transaction commit, not before it; replay/rollback
 does not increase them. Outbox retries increase attempts separately; acknowledged
-recorded delivery increases delivered once per durable event completion. No lease,
-retry policy, SQL, transaction boundary or idempotency behavior was changed.
+recorded delivery increases delivered once per durable event completion. Metric updates do not replace lease, retry, transaction or idempotency guarantees.
 These are process-lifetime telemetry, reset on restart, not durable accounting.
 A process crash between database commit and increment can undercount. They are
 not a replacement for database audit/recovery state and do not claim exactly-once
@@ -155,9 +154,30 @@ production deployment/security design.
 
 Tests cover MDC cleanup/concurrency, reactive request isolation, propagation,
 existing bearer semantics, operational security and custom-counter commit/retry
-semantics. Runtime verification must additionally check all eight scrape targets,
+semantics. Runtime verification must additionally check all nine scrape targets,
 provisioned datasource/dashboard queries and operation while monitoring is stopped.
 No real Stripe payment is needed for observability verification.
 
 There is no Loki/log shipping/search, tracing/spans/OTel, alerting, production TLS,
 production Grafana identity, cloud monitoring or monitoring backup strategy.
+
+## Notification telemetry
+
+Prometheus now scrapes nine application targets, including `notification-service`.
+The overview adds Checkout notification outbox and Notification receipt/delivery
+panels. The existing Payment outbox panel and delivery behavior are unchanged.
+
+| Counter | Bounded labels | Meaning |
+| --- | --- | --- |
+| `commercecore_checkout_notification_outbox_attempts_total` | application only | A committed producer claim about to attempt authenticated HTTP delivery. |
+| `commercecore_checkout_notification_outbox_results_total` | outcome=delivered,retryable_failure,permanent_failure | Current claim outcome recorded. Delivered means durable Notification acceptance, not email sent. |
+| `commercecore_notifications_accepted_total` | application only | First logical event receipt committed; replay/rollback does not count. |
+| `commercecore_notifications_attempts_total` | application only | A committed delivery claim about to resolve contact/send SMTP. |
+| `commercecore_notifications_results_total` | outcome=sent,retryable_failure,permanent_failure | Current claim outcome recorded; sent means SMTP acceptance recorded, not final inbox delivery or exactly-once email. |
+
+Counters are process-lifetime telemetry with the same restart/crash-gap limitations
+as existing meters. Retryable is a failure classification even when the attempt
+budget is exhausted. No email, UUID, token, recipient or body is a metric label.
+Worker logs contain event IDs, attempt/outcome and fixed safe diagnostics only;
+external exception messages and mail/contact payloads are not logged. SMTP failure
+does not turn Notification health DOWN; inspect delivery state/counters for backlog.
