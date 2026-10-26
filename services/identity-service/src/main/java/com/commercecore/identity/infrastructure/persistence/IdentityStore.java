@@ -66,6 +66,12 @@ public class IdentityStore {
         return user(userId);
     }
 
+    @Transactional(readOnly = true)
+    public Optional<String> notificationEmail(UUID userId) {
+        return jdbc.queryForList("SELECT normalized_email FROM identity.users WHERE id = ?", String.class, userId)
+                .stream().findFirst();
+    }
+
     @Transactional
     public IdentityUser startFamily(UUID userId, String tokenHash) {
         UUID familyId = UUID.randomUUID();

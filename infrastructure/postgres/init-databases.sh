@@ -38,4 +38,5 @@ REVOKE ALL ON DATABASE commercecore_order FROM PUBLIC;
 CREATE ROLE payment_user LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'payment_password';
 CREATE DATABASE commercecore_payment OWNER payment_user;
 REVOKE ALL ON DATABASE commercecore_payment FROM PUBLIC;
+\i /run/commercecore/create-notification-database.sql
 SQL

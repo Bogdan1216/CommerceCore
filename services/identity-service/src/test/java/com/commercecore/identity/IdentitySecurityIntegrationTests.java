@@ -130,10 +130,14 @@ class IdentitySecurityIntegrationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"checkout-service", "payment-service"})
+    @ValueSource(strings = {"checkout-service", "payment-service", "notification-service"})
     void shouldIssueOnlyShortLivedSignedMachineTokensWithAllowedScopes(String client) throws Exception {
         TEST_CLOCK.set(Instant.now());
-        String scope = client.equals("checkout-service") ? "inventory.internal cart.internal order.internal payment.internal" : "checkout.internal";
+        String scope = switch (client) {
+            case "checkout-service" -> "inventory.internal cart.internal order.internal payment.internal notification.internal";
+            case "payment-service" -> "checkout.internal";
+            default -> "identity.internal";
+        };
         var response = machineToken(client, "test-only-" + client.replace("-service", "") + "-client-credential", scope, "client_credentials");
         assertThat(response.statusCode()).isEqualTo(200);
         Map<String, Object> body = JsonPath.read(response.body(), "$");
@@ -175,6 +179,65 @@ class IdentitySecurityIntegrationTests {
         var response = request("GET", path, null, null);
         assertThat(response.statusCode()).isEqualTo(401);
         assertThat(response.headers().allValues("Location")).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "user", "admin", "checkout-service", "payment-service", "notification-service", "expired", "audience", "kind"})
+    void shouldExposeOnlyMinimalContactToTheNotificationCapability(String caller) {
+        assertThat(register(EMAIL, PASSWORD).statusCode()).isEqualTo(201);
+        UUID userId = jdbc.queryForObject("SELECT id FROM identity.users", UUID.class);
+        String token = null;
+        if (caller.equals("user") || caller.equals("admin")) {
+            if (caller.equals("admin")) jdbc.update("UPDATE identity.user_roles SET role = 'ADMIN' WHERE user_id = ?", userId);
+            token = tokens(login(EMAIL, PASSWORD)).accessToken();
+        } else if (caller.endsWith("-service")) {
+            String scope = switch (caller) {
+                case "checkout-service" -> "notification.internal";
+                case "payment-service" -> "checkout.internal";
+                default -> "identity.internal";
+            };
+            var issued = machineToken(caller, "test-only-" + caller.replace("-service", "") + "-client-credential", scope, "client_credentials");
+            assertThat(issued.statusCode()).isEqualTo(200);
+            token = JsonPath.read(issued.body(), "$.access_token");
+        } else if (!caller.equals("missing")) {
+            var claims = JwtClaimsSet.builder().issuer("http://localhost:8086").subject("notification-service")
+                    .issuedAt(clock.instant().minusSeconds(600)).notBefore(clock.instant().minusSeconds(600)).id(UUID.randomUUID().toString())
+                    .expiresAt(caller.equals("expired") ? clock.instant().minusSeconds(1) : clock.instant().plusSeconds(300))
+                    .audience(List.of(caller.equals("audience") ? "commercecore-api" : "commercecore-internal"))
+                    .claim("client_id", "notification-service").claim("scope", List.of("identity.internal"))
+                    .claim("token_kind", caller.equals("kind") ? "user" : "service").build();
+            token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).keyId(keys.keyId()).build(), claims)).getTokenValue();
+        }
+        var response = request("GET", "/internal/v1/users/" + userId + "/notification-contact", null, token);
+        int expected = caller.equals("notification-service") ? 200
+                : caller.equals("checkout-service") || caller.equals("payment-service") ? 403 : 401;
+        assertThat(response.statusCode()).isEqualTo(expected);
+        if (expected == 200) {
+            assertThat(JsonPath.<Map<String, Object>>read(response.body(), "$")).containsExactly(Map.entry("email", EMAIL));
+            assertThat(response.headers().firstValue("Cache-Control").orElseThrow()).contains("no-store");
+        } else {
+            assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
+        }
+        assertThat(response.body()).doesNotContain(PASSWORD, "password_hash", "refresh_families", "roles");
+    }
+
+    @Test
+    void shouldReturnNotFoundForAnUnknownNotificationContact() {
+        var issued = machineToken("notification-service", "test-only-notification-client-credential", "identity.internal", "client_credentials");
+        assertThat(issued.statusCode()).isEqualTo(200);
+        String token = JsonPath.read(issued.body(), "$.access_token");
+        var response = request("GET", "/internal/v1/users/" + UUID.randomUUID() + "/notification-contact", null, token);
+        assertThat(response.statusCode()).isEqualTo(404);
+        assertThat(response.body()).contains("Notification contact not found");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"checkout-service", "payment-service"})
+    void shouldNeverGrantIdentityContactScopeToOtherMachineClients(String client) {
+        var response = machineToken(client, "test-only-" + client.replace("-service", "") + "-client-credential",
+                "identity.internal", "client_credentials");
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).doesNotContain("access_token");
     }
 
     private HttpResponse<String> machineToken(String client, String secret, String scope, String grant) {

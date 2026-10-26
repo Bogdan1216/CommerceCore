@@ -8,7 +8,8 @@ for demonstrating professional Java and Spring backend engineering.
 - Root Maven parent/aggregator (`pom` packaging) with `catalog-service`,
   `inventory-service`, `cart-service`, `order-service`, and `payment-service`
   Spring Boot modules, plus `checkout-service` for initiation and payment fulfillment
-  and `identity-service` for authentication, with `api-gateway` as the public edge.
+  and `identity-service` for authentication, with `api-gateway` as the public edge
+  and `notification-service` for durable order confirmations.
 - Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
@@ -58,7 +59,7 @@ form/basic login, user HTTP sessions and wildcard CORS are absent.
 
 Gateway never routes `/internal/**` or `/oauth2/token`. Internal APIs require
 short-lived RS256 service JWTs obtained from Identity using OAuth2 Client Credentials.
-Separate machine audience/token kind and service scopes isolate Checkout and Payment
+Separate machine audience/token kind and service scopes isolate Checkout, Payment and Notification
 from user identities. Secrets are distinct private runtime configuration; Checkout
 still forwards the user bearer only for Cart ownership. See
 [service security and local setup](docs/service-security.md). Stripe webhook
@@ -242,6 +243,14 @@ and fulfillment protocol. Runtime delivery is enabled by
 5000). Normal tests explicitly disable the scheduler and never call Stripe or
 running services; the manual Stripe sandbox harness remains separate.
 
+Notification now accepts durable Checkout completion events through an authenticated
+internal API. Checkout completion and its notification outbox insert are atomic;
+independent workers resolve the current Identity contact and send a plain-text
+order confirmation through SMTP. Mailpit captures local mail. Delivery retries
+never undo a completed Checkout. SMTP acceptance has an unavoidable crash/acknowledgement
+ambiguity; this is not exactly-once email delivery. See [notification contracts,
+recovery and limits](docs/notifications.md).
+
 The root build requires JDK 21. The Maven Wrapper downloads and uses Maven
 3.10.0; a global Maven installation is not required.
 
@@ -260,7 +269,7 @@ Unix/macOS/Linux:
 ```
 
 `validate` checks the reactor configuration; `verify` builds the parent and
-Catalog, Inventory, Cart, Order, Payment, Checkout, Identity, and Gateway modules and runs their tests.
+Catalog, Inventory, Cart, Order, Payment, Checkout, Identity, Gateway and Notification modules and runs their tests.
 
 ## Local Docker runtime
 
@@ -276,7 +285,7 @@ docker compose ps
 
 Gateway is `http://localhost:8087`. Gateway and a loopback-only Payment port
 for Stripe forwarding are published alongside loopback Prometheus (9090) and Grafana
-(3000). Seven isolated databases/users share one PostgreSQL server and a persistent named volume. Normal startup requires no Stripe
+(3000), and the local Mailpit inbox (8025). Eight isolated databases/users share one PostgreSQL server and a persistent named volume. Normal startup requires no Stripe
 credentials. `docker compose down` preserves data; `down -v` deliberately deletes
 the local databases. See [local runtime setup and limits](docs/local-runtime.md)
 for prerequisites, key permissions, logs, optional Stripe and reset instructions.
@@ -285,7 +294,7 @@ for prerequisites, key permissions, logs, optional Stripe and reset instructions
 
 The local stack includes native ECS JSON application logs, safe `X-Correlation-Id`
 propagation, Actuator health/Prometheus, and a provisioned **CommerceCore Overview**
-Grafana dashboard. Prometheus scrapes all eight applications directly. Grafana uses
+Grafana dashboard. Prometheus scrapes all nine applications directly. Grafana uses
 private local admin credentials from `.env`; monitoring ports are loopback-only.
 Selected Checkout/outbox counters preserve transaction and retry semantics.
 This is local metrics/correlation, with no tracing, centralized log storage or alerts.
@@ -304,13 +313,13 @@ CodeQL and Dependency Review are deferred: this private repository has no GitHub
 Code Security entitlement. Branch protection must be configured separately after
 the first successful GitHub run. See [CI configuration and prerequisites](docs/ci.md).
 
-## Planned
+## Service boundaries and roadmap
 
-The intended architecture consists of independently deployable microservices.
-Each service will own its data and communicate through explicit HTTP or event
+The architecture consists of independently deployable services.
+Each service owns its data and communicates through explicit HTTP or event
 contracts. Cross-service database access and shared domain entities are forbidden.
 
-| Service | Intended responsibility |
+| Service | Responsibility |
 | --- | --- |
 | `identity-service` | Accounts, authentication, and profiles |
 | `catalog-service` | Products, categories, and prices |
@@ -318,7 +327,8 @@ contracts. Cross-service database access and shared domain entities are forbidde
 | `cart-service` | Shopping carts |
 | `order-service` | Order lifecycle and history |
 | `payment-service` | Payment attempts and provider integration |
-| `notification-service` | Customer notifications |
+| `notification-service` | Durable order confirmations |
+| `checkout-service` | Checkout orchestration and fulfillment |
 | `api-gateway` | External entry point and routing |
 
 Further technology roadmap: Redis, Kafka, React, TypeScript,
@@ -326,10 +336,10 @@ and distributed tracing.
 
 ## Repository layout
 
-- `services/` — future backend services.
+- `services/` — implemented backend services.
 - `frontend/` — future frontend application.
-- `infrastructure/` — future infrastructure configuration.
-- `docs/` — project documentation; `docs/decisions/` will hold ADRs.
+- `infrastructure/` — local runtime and observability configuration.
+- `docs/` — project documentation; `docs/decisions/` holds ADRs.
 
 ## Development philosophy
 

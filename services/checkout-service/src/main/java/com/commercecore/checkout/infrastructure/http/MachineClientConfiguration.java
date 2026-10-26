@@ -38,7 +38,7 @@ public class MachineClientConfiguration {
                 .clientId("checkout-service").clientSecret(secret)
                 .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
                 .authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
-                .tokenUri(tokenUri).scope("cart.internal", "inventory.internal", "order.internal", "payment.internal").build());
+                .tokenUri(tokenUri).scope("cart.internal", "inventory.internal", "order.internal", "payment.internal", "notification.internal").build());
     }
 
     @Bean

@@ -30,14 +30,18 @@ public class MachineAuthorizationConfiguration {
     @Bean
     RegisteredClientRepository registeredClientRepository(PasswordEncoder passwords,
             @Value("${identity.machine.checkout-secret}") String checkoutSecret,
-            @Value("${identity.machine.payment-secret}") String paymentSecret) {
-        if (checkoutSecret.isBlank() || paymentSecret.isBlank() || checkoutSecret.equals(paymentSecret)) {
+            @Value("${identity.machine.payment-secret}") String paymentSecret,
+            @Value("${identity.machine.notification-secret}") String notificationSecret) {
+        if (checkoutSecret.isBlank() || paymentSecret.isBlank() || notificationSecret.isBlank()
+                || checkoutSecret.equals(paymentSecret) || checkoutSecret.equals(notificationSecret)
+                || paymentSecret.equals(notificationSecret)) {
             throw new IllegalStateException("Distinct nonblank machine client secrets are required");
         }
         return new InMemoryRegisteredClientRepository(
                 client("checkout-service", checkoutSecret, passwords,
-                        List.of("cart.internal", "inventory.internal", "order.internal", "payment.internal")),
-                client("payment-service", paymentSecret, passwords, List.of("checkout.internal")));
+                        List.of("cart.internal", "inventory.internal", "order.internal", "payment.internal", "notification.internal")),
+                client("payment-service", paymentSecret, passwords, List.of("checkout.internal")),
+                client("notification-service", notificationSecret, passwords, List.of("identity.internal")));
     }
 
     private RegisteredClient client(String id, String secret, PasswordEncoder passwords, List<String> scopes) {

@@ -33,7 +33,7 @@ public class IdentityHttpSecurity {
     }
 
     @Bean
-    @Order(2)
+    @Order(3)
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper json,
             JwtAuthenticationConverter authentication) throws Exception {
         http.csrf(AbstractHttpConfigurer::disable)

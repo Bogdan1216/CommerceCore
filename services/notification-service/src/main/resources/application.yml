@@ -1,0 +1,61 @@
+server:
+  port: ${NOTIFICATION_PORT:8088}
+
+spring:
+  application:
+    name: notification-service
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5432/commercecore_notification}
+    username: ${NOTIFICATION_DB_USERNAME}
+    password: ${NOTIFICATION_DB_PASSWORD}
+  flyway:
+    default-schema: public
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+
+commercecore:
+  machine:
+    token-uri: ${INTERNAL_TOKEN_URI:http://localhost:8086/oauth2/token}
+    client-secret: ${NOTIFICATION_SERVICE_CLIENT_SECRET}
+  security:
+    issuer: ${IDENTITY_ISSUER:http://localhost:8086}
+    jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8086/.well-known/jwks.json}
+  services:
+    identity: ${IDENTITY_SERVICE_URL:http://localhost:8086}
+  mail:
+    from: ${NOTIFICATION_EMAIL_FROM:no-reply@commercecore.test}
+  notifications:
+    delivery-enabled: ${NOTIFICATION_DELIVERY_ENABLED:true}
+    poll-delay-ms: ${NOTIFICATION_POLL_DELAY_MS:5000}
+
+management:
+  health:
+    mail:
+      enabled: false
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+
+logging:
+  level:
+    org.springframework.web: WARN
+    org.springframework.security: INFO

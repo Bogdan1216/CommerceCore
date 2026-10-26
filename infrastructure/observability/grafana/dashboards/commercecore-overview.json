@@ -447,6 +447,126 @@
           "range": true
         }
       ]
+    },
+    {
+      "id": 10,
+      "title": "Checkout notification outbox (process lifetime)",
+      "type": "stat",
+      "description": "Recorded durable Notification acceptance is delivered, not SMTP sent. Retries add attempts; counters reset on restart.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "commercecore_checkout_notification_outbox_attempts_total",
+          "legendFormat": "attempts",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "commercecore_checkout_notification_outbox_results_total",
+          "legendFormat": "{{outcome}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Order confirmation delivery (process lifetime)",
+      "type": "stat",
+      "description": "First committed receipts, claims and recorded SMTP outcomes. Sent is not exactly-once external delivery. Counters reset on restart.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "commercecore-prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "commercecore_notifications_accepted_total",
+          "legendFormat": "accepted",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        },
+        {
+          "refId": "B",
+          "expr": "commercecore_notifications_attempts_total",
+          "legendFormat": "attempts",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        },
+        {
+          "refId": "C",
+          "expr": "commercecore_notifications_results_total",
+          "legendFormat": "{{outcome}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "commercecore-prometheus"
+          },
+          "range": true
+        }
+      ]
     }
   ]
 }

@@ -95,6 +95,7 @@ class CheckoutFulfillmentIntegrationTests {
 
     @BeforeEach
     void setup() {
+        jdbc.update("DELETE FROM checkout.notification_outbox");
         jdbc.update("DELETE FROM checkout.checkout_lines");
         jdbc.update("DELETE FROM checkout.checkout_sessions");
         committed.clear();
@@ -157,6 +158,8 @@ class CheckoutFulfillmentIntegrationTests {
         assertThat(notify(plan.paymentAttemptId(), plan.orderId()).statusCode()).isEqualTo(204);
         assertThat(calls).hasSize(4);
         assertThat(consumed).containsExactly(plan.id());
+        assertThat(jdbc.queryForList("SELECT id FROM checkout.notification_outbox", UUID.class))
+                .containsExactly(plan.id());
         verify(payments, never()).initialize(any());
         verify(inventory, never()).release(any());
         assertThat(store.get(plan.id()).lines()).isEqualTo(plan.lines());
@@ -196,6 +199,8 @@ class CheckoutFulfillmentIntegrationTests {
         assertThat(store.get(plan.id()).status()).isEqualTo(CheckoutStatus.COMPLETED);
         assertThat(committed).hasSize(2);
         assertThat(consumed).containsExactly(plan.id());
+        assertThat(jdbc.queryForList("SELECT id FROM checkout.notification_outbox", UUID.class))
+                .containsExactly(plan.id());
         verify(inventory, never()).release(any());
         verify(payments, never()).initialize(any());
         if (!boundary.equals("inventory")) verify(inventory, times(2)).commitReservation(any());
@@ -258,6 +263,8 @@ class CheckoutFulfillmentIntegrationTests {
         assertThat(store.get(plan.id()).status()).isEqualTo(CheckoutStatus.COMPLETED);
         assertThat(committed).hasSize(2);
         assertThat(consumed).containsExactly(plan.id());
+        assertThat(jdbc.queryForList("SELECT id FROM checkout.notification_outbox", UUID.class))
+                .containsExactly(plan.id());
     }
 
     private void loseResponse(String boundary) {

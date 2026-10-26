@@ -372,9 +372,13 @@ uses clientSecret. See [ADR 0006](decisions/0006-checkout-initiation.md) and
 
 ### Notification Service
 
-`notification-service` owns customer notifications, future email/SMS delivery,
-relevant asynchronous event handling, and delivery status where appropriate.
-Notification failure must not invalidate an otherwise successful order.
+`notification-service` owns durable order-confirmation receipt and SMTP delivery
+status in its own PostgreSQL database. Checkout atomically inserts a completion
+event when ORDER_PAID becomes COMPLETED, then a leased HTTP outbox delivers it
+to Notification. An independent worker obtains current email from the authenticated
+Identity contact API and sends plain-text SMTP mail. Notification failures never
+change Checkout/Order state. There is no public Notification Gateway route.
+See [notifications](notifications.md) and [ADR 0012](decisions/0012-reliable-order-confirmations.md).
 
 ## Planned topology
 
@@ -392,7 +396,7 @@ flowchart TB
     gateway --> cart[Cart Service]
     gateway --> orders[Order Service]
     gateway --> payment[Payment Service]
-    gateway --> notification[Notification Service]
+    checkout --> notification[Notification Service]
     identity --> identityStore[(Identity-owned persistence)]
     catalog --> catalogStore[(Catalog-owned persistence)]
     inventory --> inventoryStore[(Inventory-owned persistence)]
@@ -406,9 +410,9 @@ flowchart TB
 
 The local Compose runtime uses one backend bridge network, with all applications
 on internal port 8080 and DNS-based HTTP/JWKS URLs. Loopback Gateway (8087),
-Payment (18086, for Stripe development), Prometheus (9090) and Grafana (3000) ports
+Payment (18086, for Stripe development), Prometheus (9090), Grafana (3000) and Mailpit UI (8025) ports
 are published. One PostgreSQL 17
-server has seven databases, each owned by a distinct non-superuser service login;
+server has eight databases, each owned by a distinct non-superuser service login;
 PUBLIC database access is revoked. Its named volume survives normal shutdown.
 This instantiates ADR 0002's logical database ownership without changing service
 boundaries. Each service runs its own Flyway migrations. Identity keys are generated
@@ -445,6 +449,8 @@ flowchart TD
     identity[Identity: signed machine JWT issuance]
     checkout[Checkout] -->|client_credentials| identity
     payment[Payment] -->|client_credentials| identity
+    notification[Notification] -->|client_credentials / identity.internal contact| identity
+    checkout -->|notification.internal| notification
     checkout -->|cart.internal| cart[Cart consumption]
     checkout -->|inventory.internal| inventory[Inventory reservations]
     checkout -->|order.internal| order[Order initialization / paid]
@@ -541,7 +547,7 @@ fulfillment failure after successful payment must not be treated as payment roll
 
 ## Local observability
 
-All eight applications expose health and Prometheus metrics on their own ports.
+All nine applications expose health and Prometheus metrics on their own ports.
 Prometheus scrapes backend Docker DNS directly; Gateway never proxies downstream
 Actuator. Grafana provisions one datasource and CommerceCore Overview dashboard.
 Business services do not depend on either monitoring container. Native Boot ECS
@@ -551,3 +557,21 @@ Selected committed Checkout transitions and recorded outbox delivery outcomes
 provide low-cardinality telemetry without changing workflow/transaction semantics.
 This is local metrics and correlation, not distributed tracing or production
 monitoring. See [observability](observability.md) for exact semantics and trust limits.
+
+## Order confirmation flow
+
+```mermaid
+flowchart LR
+    completed[Checkout ORDER_PAID to COMPLETED] -->|same local transaction| outbox[(Checkout notification outbox)]
+    outbox -->|Checkout service JWT / notification.internal| notification[Notification durable ingest]
+    notification --> queue[(Notification order_confirmations)]
+    queue --> worker[Leased delivery worker]
+    worker -->|Notification service JWT / identity.internal| identity[Identity email-only contact API]
+    worker -->|SMTP outside DB transaction| smtp[Mailpit local inbox]
+```
+
+Checkout retains no email address. Notification resolves current contact per attempt
+and persists only event identity, delivery state and safe diagnostics. Two separate
+local queues provide at-least-once event delivery and retryable SMTP delivery; no
+distributed transaction or broker is introduced. SMTP ambiguity can duplicate an
+external email despite one durable logical notification.

@@ -14,8 +14,9 @@ See the [current service identity diagram](architecture.md#internal-service-iden
 
 | Client ID | Granted scopes |
 | --- | --- |
-| `checkout-service` | `cart.internal inventory.internal order.internal payment.internal` |
+| `checkout-service` | `cart.internal inventory.internal order.internal payment.internal notification.internal` |
 | `payment-service` | `checkout.internal` |
+| `notification-service` | `identity.internal` |
 
 Only these current callers receive credentials. Gateway, Catalog, Inventory,
 Order, Cart, Prometheus and Grafana do not get machine-client secrets.
@@ -30,6 +31,8 @@ Order, Cart, Prometheus and Grafana do not get machine-client secrets.
 | Payment | PUT `/internal/v1/payment-attempts/{id}/stripe-intent` | `payment.internal` | Checkout |
 | Cart | PUT `/internal/v1/carts/{cartId}/consumptions/{checkoutId}` | `cart.internal` | Checkout |
 | Checkout | PUT `/internal/v1/checkouts/{id}/payment-succeeded` | `checkout.internal` | Payment outbox |
+| Notification | PUT `/internal/v1/notification-events/{eventId}` | `notification.internal` | Checkout outbox |
+| Identity | GET `/internal/v1/users/{userId}/notification-contact` | `identity.internal` | Notification |
 
 Each target's ordered internal security chain accepts only service JWTs and its
 own scope. Unknown internal families are denied. Catalog has no internal API and
@@ -80,7 +83,7 @@ or user token returns 401. Customer validators still require user audience,
 canonical UUID and roles; machine JWTs cannot become users or administrators.
 There is no remote introspection per request. Clocks must remain synchronized.
 
-The two infrastructure-owned client registrations use stable IDs/scopes from code
+The three infrastructure-owned client registrations use stable IDs/scopes from code
 and secrets from configuration. Identity hashes configured secrets with its
 existing delegating PBKDF2-HMAC-SHA256 encoder (600,000 iterations, per-hash salt),
 not plaintext or `{noop}` registered secrets. A framework in-memory registered
@@ -96,21 +99,21 @@ Identity restarts with the same issuer/key. No migrations are required here.
 
 ## Configuration and local setup
 
-Identity requires both `CHECKOUT_SERVICE_CLIENT_SECRET` and
-`PAYMENT_SERVICE_CLIENT_SECRET`; they must be nonblank and distinct. Checkout
-requires only its own secret; Payment requires only its own. Missing required
+Identity requires `CHECKOUT_SERVICE_CLIENT_SECRET`, `PAYMENT_SERVICE_CLIENT_SECRET`
+and `NOTIFICATION_SERVICE_CLIENT_SECRET`; all must be nonblank and pairwise distinct.
+Each caller receives only its own secret. Missing required
 configuration fails startup. `.env.example` contains unmistakable placeholders.
-Use two independent cryptographically random values of at least 32 bytes in the
+Use three independent cryptographically random values of at least 32 bytes in the
 ignored local `.env`; never reuse database passwords or deployment secrets.
 
-To initialize the two template placeholders privately in an existing `.env`:
+To initialize the three template placeholders privately in an existing `.env`:
 
 ```powershell
 $path = Join-Path $PWD '.env'
 $content = [IO.File]::ReadAllText($path)
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 try {
-    foreach ($service in @('checkout', 'payment')) {
+    foreach ($service in @('checkout', 'payment', 'notification')) {
         $name = $service.ToUpperInvariant() + '_SERVICE_CLIENT_SECRET'
         $placeholder = $name + '=replace-with-local-' + $service + '-client-secret'
         if (!$content.Contains($placeholder)) {
@@ -124,11 +127,11 @@ try {
 } finally { $rng.Dispose() }
 ```
 
-This writes only after both placeholders were found; it does not rotate existing
+This writes only after all three placeholders were found; it does not rotate existing
 credentials. Protect `.env` with your local filesystem permissions. Never publish
 expanded `docker compose config` output; use `--quiet`.
 
-Compose supplies the internal DNS token URI to each caller and both registrations
+Compose supplies the internal DNS token URI to each caller and all three registrations
 to Identity. For direct non-Docker runs, callers may override `INTERNAL_TOKEN_URI`
 (default `http://localhost:8086/oauth2/token`) along with existing service URLs.
 Resources retain existing `IDENTITY_ISSUER`, `IDENTITY_JWKS_URI` and user-audience
@@ -189,3 +192,9 @@ Sources: [Boot 4.1.1 authorization-server starter](https://github.com/spring-pro
 [Boot 4.1.1 client starter](https://github.com/spring-projects/spring-boot/blob/v4.1.1/starter/spring-boot-starter-security-oauth2-client/build.gradle),
 [Spring Authorization Server configuration](https://docs.spring.io/spring-security/reference/servlet/oauth2/authorization-server/configuration-model.html),
 [Spring OAuth2 clients](https://docs.spring.io/spring-security/reference/servlet/oauth2/client/authorized-clients.html).
+
+Identity contact reads use a separate ordered internal JWT chain with scope
+authorities; user-role conversion is not reused. It verifies the established local
+signing key and service claims. The email-only response uses `Cache-Control:
+no-store`; missing users return safe 404 ProblemDetail. User/ADMIN JWTs are not
+service identities. Notification has no user-facing API. See [delivery contracts](notifications.md).
