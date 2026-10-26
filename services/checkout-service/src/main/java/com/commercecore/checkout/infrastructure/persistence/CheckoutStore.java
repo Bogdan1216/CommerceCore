@@ -13,16 +13,29 @@ import com.commercecore.checkout.application.CheckoutUnavailableException;
 import com.commercecore.checkout.domain.CheckoutLine;
 import com.commercecore.checkout.domain.CheckoutSession;
 import com.commercecore.checkout.domain.CheckoutStatus;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class CheckoutStore {
+    private static final Logger LOGGER = LoggerFactory.getLogger(CheckoutStore.class);
     private final JdbcTemplate jdbc;
+    private final Counter paymentPending;
+    private final Counter completed;
+    private final Counter unplannedRejected;
 
-    public CheckoutStore(JdbcTemplate jdbc) {
+    public CheckoutStore(JdbcTemplate jdbc, MeterRegistry meters) {
         this.jdbc = jdbc;
+        paymentPending = meters.counter("commercecore.checkout.transitions", "transition", "payment_pending");
+        completed = meters.counter("commercecore.checkout.transitions", "transition", "completed");
+        unplannedRejected = meters.counter("commercecore.checkout.transitions", "transition", "unplanned_rejected");
     }
 
     @Transactional
@@ -131,6 +144,8 @@ public class CheckoutStore {
         CheckoutSession current = lock(id);
         if (current.status() == expected) {
             setStatus(id, next);
+            if (next == CheckoutStatus.PAYMENT_PENDING) recordAfterCommit(paymentPending, id, next);
+            if (next == CheckoutStatus.COMPLETED) recordAfterCommit(completed, id, next);
         } else if (current.status() != next && !isFurtherAlong(current.status(), next)) {
             throw new CheckoutConflictException("Checkout cannot continue from its current state");
         }
@@ -158,7 +173,20 @@ public class CheckoutStore {
     public void rejectUnplanned(UUID id) {
         if (lock(id).status() == CheckoutStatus.CREATED) {
             setStatus(id, CheckoutStatus.FAILED);
+            recordAfterCommit(unplannedRejected, id, CheckoutStatus.FAILED);
         }
+    }
+
+    private void recordAfterCommit(Counter counter, UUID id, CheckoutStatus status) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                counter.increment();
+                LOGGER.atInfo().addKeyValue("event", "checkout_transition_committed")
+                        .addKeyValue("checkoutId", id).addKeyValue("state", status)
+                        .log("Checkout transition committed");
+            }
+        });
     }
 
     private boolean isFurtherAlong(CheckoutStatus status, CheckoutStatus next) {

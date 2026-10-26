@@ -75,6 +75,15 @@ class ResourceAuthorizationIntegrationTests {
         assertThat(JsonPath.<String>read(internal.body(), "$.code")).isEqualTo("INVENTORY_ITEM_NOT_FOUND");
     }
 
+    @Test
+    void shouldExposeOperationalMetricsWithoutOpeningSensitiveEndpoints() throws Exception {
+        var metrics = request("GET", "/actuator/prometheus", null, null);
+        assertThat(metrics.statusCode()).isEqualTo(200);
+        assertThat(metrics.body()).contains("jvm_memory_used_bytes", "hikaricp_connections_active");
+        assertThat(metrics.headers().firstValue("X-Correlation-Id")).isPresent();
+        assertThat(request("GET", "/actuator/env", null, null).statusCode()).isEqualTo(401);
+    }
+
     private HttpResponse<String> request(String method, String path, String body, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")

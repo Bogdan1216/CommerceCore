@@ -1,7 +1,7 @@
 # Local Docker runtime
 
-This Compose stack runs the eight current backend services and PostgreSQL. It is
-local infrastructure, not a production deployment. Use Docker Desktop with Linux
+This Compose stack runs the eight backend services, PostgreSQL, Prometheus and
+Grafana. It is local infrastructure, not a production deployment. Use Docker Desktop with Linux
 containers (or Docker Engine on Linux), Docker Compose v2.20+ and PowerShell for
 the supplied key-generation helper. Java/Maven/OpenSSL on the host are not required
 to build the images. Keep Docker CLI on PATH. Allow at least 4 GB of Docker memory;
@@ -9,7 +9,7 @@ to build the images. Keep Docker CLI on PATH. Allow at least 4 GB of Docker memo
 
 ## First startup
 
-From the repository root, copy the template and replace all eight password
+From the repository root, copy the template and replace all nine password
 placeholders with distinct local values. Do not reuse deployment credentials.
 Use single-quoted `.env` values if a password contains Compose interpolation
 characters such as `$`; do not echo the file while configuring it.
@@ -73,6 +73,8 @@ names distinguish destinations without changing normal non-Docker defaults.
 | `payment-service` | `127.0.0.1:18086` | Local Stripe CLI forwarding only |
 | Identity, Catalog, Inventory, Cart, Checkout, Order | None | Reachable on the backend bridge network |
 | `postgres` | None | Service databases, inspected with `compose exec` |
+| `prometheus` | `127.0.0.1:9090` | Local metrics and target inspection |
+| `grafana` | `127.0.0.1:3000` | Local provisioned metrics dashboard |
 
 `GATEWAY_HOST_PORT` and `PAYMENT_HOST_PORT` can override the host ports. The Gateway
 URL is `http://localhost:8087` by default. Gateway routes point to each service's
@@ -167,8 +169,10 @@ All applications check real HTTP `/actuator/health` every ten seconds, with a
 five-second timeout, a two-minute startup period and six retries. DB-backed health
 includes connectivity; Flyway/context failure prevents healthy startup. Only basic
 UP/DOWN is exposed, without components or details. Gateway exposes its own basic
-health but does not proxy other services' Actuator endpoints. No metrics/tracing
-stack is added. Use `docker compose ps` and service logs to investigate failures;
+health and Prometheus metrics but does not proxy other services' Actuator endpoints.
+See [observability](observability.md) for the loopback Prometheus/Grafana ports,
+private Grafana admin setup, JSON logs, correlation and metric semantics.
+Use `docker compose ps` and service logs to investigate failures;
 do not replace readiness checks with sleeps.
 
 ## Stripe and trust limits
@@ -197,5 +201,5 @@ CI validates Compose with `.env.example` and `config --quiet`, requiring no real
 secrets or key files. It retains the full Maven/Testcontainers gate. Building eight
 images or booting the distributed stack on every PR would duplicate packaging and
 increase runner cost, so system-level Compose E2E/image CI is deferred. Production
-deployment, TLS, service authentication, backups, observability, brokers and frontend
+deployment, TLS, service authentication, backups, distributed tracing, brokers and frontend
 remain out of scope.

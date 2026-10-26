@@ -82,6 +82,16 @@ class ResourceAuthorizationIntegrationTests {
                 .noneMatch(path -> path.startsWith("/api/products") || path.startsWith("/api/categories"));
     }
 
+    @Test
+    void shouldExposeOperationalMetricsWithoutOpeningSensitiveEndpoints() throws Exception {
+        request("GET", "/actuator/health", null, null);
+        var metrics = request("GET", "/actuator/prometheus", null, null);
+        assertThat(metrics.statusCode()).isEqualTo(200);
+        assertThat(metrics.body()).contains("jvm_memory_used_bytes", "hikaricp_connections_active", "http_server_requests_seconds_bucket");
+        assertThat(metrics.headers().firstValue("X-Correlation-Id")).isPresent();
+        assertThat(request("GET", "/actuator/env", null, null).statusCode()).isEqualTo(401);
+    }
+
     private HttpResponse<String> request(String method, String path, String body, String token) throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")

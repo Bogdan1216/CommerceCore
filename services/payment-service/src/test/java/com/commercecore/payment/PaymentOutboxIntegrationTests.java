@@ -22,6 +22,7 @@ import com.commercecore.payment.infrastructure.outbox.PaymentOutboxSchedule;
 import com.commercecore.payment.infrastructure.persistence.PaymentAttempt;
 import com.commercecore.payment.infrastructure.persistence.PaymentOutboxStore;
 import com.commercecore.payment.infrastructure.persistence.PaymentOutboxStore.Claim;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -80,11 +81,12 @@ class PaymentOutboxIntegrationTests {
     private final TransactionTemplate transactions;
     private final ApplicationContext context;
     private PaymentAttempt attempt;
+    private final MeterRegistry meters;
 
     @Autowired
     PaymentOutboxIntegrationTests(@LocalServerPort int port, JdbcTemplate jdbc, EnsurePaymentAttemptService creator,
             GetPaymentAttemptService reader, PaymentOutboxStore store, PaymentOutboxDispatcher dispatcher,
-            PlatformTransactionManager manager, ApplicationContext context) {
+            PlatformTransactionManager manager, ApplicationContext context, MeterRegistry meters) {
         this.port = port;
         this.jdbc = jdbc;
         this.creator = creator;
@@ -93,6 +95,7 @@ class PaymentOutboxIntegrationTests {
         this.dispatcher = dispatcher;
         transactions = new TransactionTemplate(manager);
         this.context = context;
+        this.meters = meters;
     }
 
     @BeforeEach
@@ -161,6 +164,8 @@ class PaymentOutboxIntegrationTests {
 
     @Test
     void shouldAcknowledgeDeliveryOutsideAnyTransactionAndLeaveNoDueEvent() {
+        double attemptsBefore = meters.get("commercecore.payment.outbox.attempts").counter().count();
+        double deliveredBefore = meters.get("commercecore.payment.outbox.results").tag("outcome", "delivered").counter().count();
         succeed();
         dispatcher.dispatchOne();
         assertThat(status()).isEqualTo("DELIVERED");
@@ -168,11 +173,15 @@ class PaymentOutboxIntegrationTests {
         assertThat(jdbc.queryForObject("SELECT delivered_at IS NOT NULL FROM payment.payment_outbox", Boolean.class)).isTrue();
         dispatcher.dispatchOne();
         verify(checkout, times(1)).notifyPaymentSucceeded(any());
+        assertThat(meters.get("commercecore.payment.outbox.attempts").counter().count() - attemptsBefore).isEqualTo(1);
+        assertThat(meters.get("commercecore.payment.outbox.results").tag("outcome", "delivered").counter().count() - deliveredBefore).isEqualTo(1);
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"transport", "503", "409"})
     void shouldScheduleOnlyRetryableFailuresWithSafeDiagnostics(String failure) {
+        String outcome = failure.equals("409") ? "permanent_failure" : "retryable_failure";
+        double outcomeBefore = meters.get("commercecore.payment.outbox.results").tag("outcome", outcome).counter().count();
         succeed();
         boolean retryable = !failure.equals("409");
         String diagnostic = failure.equals("transport") ? "Checkout transport failure" : "Checkout HTTP " + failure;
@@ -182,6 +191,7 @@ class PaymentOutboxIntegrationTests {
         Instant before = Instant.now();
         dispatcher.dispatchOne();
         assertThat(status()).isEqualTo(retryable ? "PENDING" : "FAILED");
+        assertThat(meters.get("commercecore.payment.outbox.results").tag("outcome", outcome).counter().count() - outcomeBefore).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT attempt_count FROM payment.payment_outbox", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT last_error FROM payment.payment_outbox", String.class)).isEqualTo(diagnostic);
         assertThat(jdbc.queryForObject("SELECT claim_token IS NULL FROM payment.payment_outbox", Boolean.class)).isTrue();
