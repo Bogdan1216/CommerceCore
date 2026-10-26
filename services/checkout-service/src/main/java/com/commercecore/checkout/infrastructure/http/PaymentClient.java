@@ -6,6 +6,7 @@ import java.util.UUID;
 import com.commercecore.checkout.application.CheckoutUnavailableException;
 import com.commercecore.checkout.domain.CheckoutSession;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -22,7 +23,7 @@ public class PaymentClient {
     }
     private final RestClient client;
 
-    public PaymentClient(RestClient.Builder builder, @Value("${commercecore.services.payment}") String baseUrl) {
+    public PaymentClient(@Qualifier("internalHttpBuilder") RestClient.Builder builder, @Value("${commercecore.services.payment}") String baseUrl) {
         this.client = builder.clone().baseUrl(baseUrl).build();
     }
 

@@ -65,14 +65,36 @@ class ResourceAuthorizationIntegrationTests {
     }
 
     @Test
-    void shouldRequireAdminForStockAndKeepInternalReservationIngressIndependentOfUserJwt() throws Exception {
+    void shouldRequireAdminForStockAndServiceIdentityForInternalReservations() throws Exception {
         String body = "{\"productId\":\"" + UUID.randomUUID() + "\",\"initialOnHandQuantity\":10}";
         assertThat(request("POST", "/api/v1/inventory-items", body, TestIdentity.token(TestIdentity.CUSTOMER, "USER")).statusCode()).isEqualTo(403);
         assertThat(request("POST", "/api/v1/inventory-items", body, TestIdentity.token(TestIdentity.CUSTOMER, "ADMIN")).statusCode()).isEqualTo(201);
         HttpResponse<String> internal = request("PUT", "/internal/v1/inventory-reservations/" + UUID.randomUUID(),
-                "{\"productId\":\"" + UUID.randomUUID() + "\",\"quantity\":1}", null);
+                "{\"productId\":\"" + UUID.randomUUID() + "\",\"quantity\":1}", TestIdentity.serviceToken());
         assertThat(internal.statusCode()).isEqualTo(404);
         assertThat(JsonPath.<String>read(internal.body(), "$.code")).isEqualTo("INVENTORY_ITEM_NOT_FOUND");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "user", "expired", "not-before", "issuer", "audience", "kind", "client", "roles", "key", "scope", "valid"})
+    void shouldSeparateMachineCapabilitiesFromCustomerAuthentication(String defect) throws Exception {
+        String token = switch (defect) {
+            case "missing" -> null;
+            case "user" -> TestIdentity.token(TestIdentity.CUSTOMER, "ADMIN");
+            case "scope" -> TestIdentity.serviceToken("ungranted.internal", "");
+            default -> TestIdentity.serviceToken("inventory.internal", defect);
+        };
+        int expected = defect.equals("valid") ? 404 : defect.equals("scope") ? 403 : 401;
+        var response = request("PUT", "/internal/v1/inventory-reservations/7a805f4c-73d0-41f7-918d-dc3d1563848e", "{\"productId\":\"afb2bb94-f8fc-4ac1-a475-c23271a466cb\",\"quantity\":1}", token);
+        assertThat(response.statusCode()).isEqualTo(expected);
+        if (expected == 401 || expected == 403) {
+            assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
+        }
+    }
+
+    @Test
+    void shouldRejectMachineIdentityOnCustomerApi() throws Exception {
+        assertThat(request("GET", "/api/v1/inventory-items", null, TestIdentity.serviceToken()).statusCode()).isEqualTo(401);
     }
 
     @Test

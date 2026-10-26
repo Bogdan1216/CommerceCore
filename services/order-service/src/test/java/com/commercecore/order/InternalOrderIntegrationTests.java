@@ -205,6 +205,8 @@ class InternalOrderIntegrationTests {
                     .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
             if (!path.startsWith("/internal/")) {
                 builder.header("Authorization", TestIdentity.bearer());
+            } else {
+                builder.header("Authorization", "Bearer " + TestIdentity.serviceToken());
             }
             HttpRequest request = builder.build();
             return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
@@ -220,7 +222,7 @@ class InternalOrderIntegrationTests {
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port
                     + "/internal/v1/orders/" + orderId)).timeout(Duration.ofSeconds(20))
-                    .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build();
+                    .header("Authorization", "Bearer " + TestIdentity.serviceToken()).header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build();
             return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
         } catch (java.io.IOException exception) {
             throw new java.io.UncheckedIOException(exception);

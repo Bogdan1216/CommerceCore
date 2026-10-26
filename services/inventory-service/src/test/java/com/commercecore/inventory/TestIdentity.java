@@ -39,6 +39,27 @@ final class TestIdentity {
         return "http://localhost:" + JWKS.getAddress().getPort() + "/.well-known/jwks.json";
     }
 
+    static String serviceToken() {
+        return serviceToken("inventory.internal", "");
+    }
+
+    static String serviceToken(String scope, String defect) {
+        Instant now = Instant.now();
+        var claims = JwtClaimsSet.builder()
+                .issuer(defect.equals("issuer") ? "http://wrong.test" : ISSUER)
+                .subject("checkout-service").issuedAt(now.minusSeconds(10))
+                .notBefore(defect.equals("not-before") ? now.plusSeconds(60) : now.minusSeconds(10))
+                .expiresAt(defect.equals("expired") ? now.minusSeconds(1) : now.plusSeconds(300))
+                .audience(List.of(defect.equals("audience") ? "commercecore-api" : "commercecore-internal"))
+                .id(UUID.randomUUID().toString()).claim("scope", scope)
+                .claim("token_kind", defect.equals("kind") ? "user" : "service")
+                .claim("client_id", defect.equals("client") ? "wrong-service" : "checkout-service");
+        if (defect.equals("roles")) claims.claim("roles", List.of("ADMIN"));
+        NimbusJwtEncoder signer = defect.equals("key") ? encoder(key()) : ENCODER;
+        return signer.encode(JwtEncoderParameters.from(
+                JwsHeader.with(SignatureAlgorithm.RS256).keyId("test-key").build(), claims.build())).getTokenValue();
+    }
+
     static String bearer() {
         return "Bearer " + token(CUSTOMER, "ADMIN");
     }

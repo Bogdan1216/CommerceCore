@@ -129,6 +129,71 @@ class IdentitySecurityIntegrationTests {
         jdbc.update("DELETE FROM identity.users");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"checkout-service", "payment-service"})
+    void shouldIssueOnlyShortLivedSignedMachineTokensWithAllowedScopes(String client) throws Exception {
+        TEST_CLOCK.set(Instant.now());
+        String scope = client.equals("checkout-service") ? "inventory.internal cart.internal order.internal payment.internal" : "checkout.internal";
+        var response = machineToken(client, "test-only-" + client.replace("-service", "") + "-client-credential", scope, "client_credentials");
+        assertThat(response.statusCode()).isEqualTo(200);
+        Map<String, Object> body = JsonPath.read(response.body(), "$");
+        assertThat(body).doesNotContainKey("refresh_token");
+        assertThat(((Number) body.get("expires_in")).longValue()).isBetween(299L, 300L);
+        String token = (String) body.get("access_token");
+        var signed = com.nimbusds.jwt.SignedJWT.parse(token);
+        assertThat(signed.verify(new com.nimbusds.jose.crypto.RSASSAVerifier(keys.publicKey()))).isTrue();
+        assertThat(signed.getHeader().getAlgorithm().getName()).isEqualTo("RS256");
+        assertThat(signed.getHeader().getKeyID()).isEqualTo(keys.keyId());
+        var claims = signed.getJWTClaimsSet();
+        assertThat(claims.getIssuer()).isEqualTo("http://localhost:8086");
+        assertThat(claims.getAudience()).containsExactly("commercecore-internal");
+        assertThat(claims.getSubject()).isEqualTo(client);
+        assertThat(claims.getStringClaim("client_id")).isEqualTo(client);
+        assertThat(claims.getStringClaim("token_kind")).isEqualTo("service");
+        assertThat(claims.getClaims()).doesNotContainKey("roles");
+        assertThat(claims.getNotBeforeTime()).isNotNull();
+        assertThat(claims.getJWTID()).isNotBlank();
+        assertThat(Duration.between(claims.getIssueTime().toInstant(), claims.getExpirationTime().toInstant())).isEqualTo(Duration.ofMinutes(5));
+        assertThat(claims.getStringListClaim("scope")).containsExactlyInAnyOrder(scope.split(" "));
+        assertThat(request("GET", "/api/v1/auth/me", null, token).statusCode()).isEqualTo(401);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"secret", "client", "scope", "grant"})
+    void shouldRejectUntrustedMachineCredentialsAndCapabilities(String defect) {
+        var response = machineToken(defect.equals("client") ? "unknown-service" : "checkout-service",
+                defect.equals("secret") ? "wrong-test-only-credential" : "test-only-checkout-client-credential",
+                defect.equals("scope") ? "checkout.internal" : "inventory.internal",
+                defect.equals("grant") ? "password" : "client_credentials");
+        assertThat(response.statusCode()).isEqualTo(defect.equals("secret") || defect.equals("client") ? 401 : 400);
+        assertThat(response.body()).doesNotContain("test-only-checkout-client-credential", "wrong-test-only-credential", "access_token");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/oauth2/authorize", "/oauth2/introspect", "/oauth2/revoke", "/oauth2/jwks", "/.well-known/oauth-authorization-server", "/connect/register", "/userinfo"})
+    void shouldNotExposeUnusedAuthorizationServerProtocolEndpoints(String path) {
+        var response = request("GET", path, null, null);
+        assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(response.headers().allValues("Location")).isEmpty();
+    }
+
+    private HttpResponse<String> machineToken(String client, String secret, String scope, String grant) {
+        String basic = Base64.getEncoder().encodeToString((client + ":" + secret).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String form = "grant_type=" + grant + "&scope=" + java.net.URLEncoder.encode(scope, java.nio.charset.StandardCharsets.UTF_8);
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/oauth2/token"))
+                .timeout(Duration.ofSeconds(20)).header("Authorization", "Basic " + basic)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build();
+        try {
+            return HTTP.send(request, HttpResponse.BodyHandlers.ofString());
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(failure);
+        }
+    }
+
     @Test
     void shouldExposeOnlyBasicHealthWithoutAuthentication() {
         HttpResponse<String> health = request("GET", "/actuator/health", null, null);

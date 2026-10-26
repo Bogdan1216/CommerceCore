@@ -56,9 +56,12 @@ and `COMMERCECORE_API_AUDIENCE`. Gateway routes use `IDENTITY_SERVICE_URL`,
 signing material stays in Identity. All public APIs use stateless bearer security;
 form/basic login, user HTTP sessions and wildcard CORS are absent.
 
-Gateway never routes `/internal/**`. Direct internal APIs still require trusted
-network isolation: the path and a customer JWT are not service authentication.
-Service-to-service cryptographic authentication remains deferred. Stripe webhook
+Gateway never routes `/internal/**` or `/oauth2/token`. Internal APIs require
+short-lived RS256 service JWTs obtained from Identity using OAuth2 Client Credentials.
+Separate machine audience/token kind and service scopes isolate Checkout and Payment
+from user identities. Secrets are distinct private runtime configuration; Checkout
+still forwards the user bearer only for Cart ownership. See
+[service security and local setup](docs/service-security.md). Stripe webhook
 uses direct Payment ingress and its existing signature verification, without JWT.
 Deploy the new ownership schema on fresh development databases. Migrations deliberately
 fail on legacy unowned rows; real ownership/backfill planning is required before
@@ -229,8 +232,8 @@ conflicts become `FULFILLMENT_REQUIRED`. Payment never rolls back and stock is n
 released as generic compensation. There is no distributed transaction, Saga framework
 or Kafka. Cart consumption deliberately replaces blind Cart clearing. Refunds and
 manual recovery tooling remain unimplemented.
-Internal endpoints have no authentication yet and must not be exposed to untrusted
-callers. See [ADR 0006](docs/decisions/0006-checkout-initiation.md) for contracts,
+Internal endpoints require the appropriate authenticated machine capability; network
+isolation remains defense in depth. See [ADR 0006](docs/decisions/0006-checkout-initiation.md) for contracts,
 configuration, concurrency and recovery limits, and
 [ADR 0007](docs/decisions/0007-reliable-payment-success-fulfillment.md) for the outbox
 and fulfillment protocol. Runtime delivery is enabled by

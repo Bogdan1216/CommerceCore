@@ -9,9 +9,12 @@ import java.util.UUID;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -34,6 +37,7 @@ import tools.jackson.databind.ObjectMapper;
 @Configuration
 public class ResourceSecurityConfiguration {
     @Bean
+    @Primary
     JwtDecoder jwtDecoder(@Value("${commercecore.security.issuer}") String issuer,
             @Value("${commercecore.security.jwks-uri}") String jwks,
             @Value("${commercecore.security.audience}") String audience) {
@@ -60,6 +64,7 @@ public class ResourceSecurityConfiguration {
     }
 
     @Bean
+    @Order(2)
     SecurityFilterChain securityFilterChain(HttpSecurity http, ObjectMapper json) throws Exception {
         JwtGrantedAuthoritiesConverter roles = new JwtGrantedAuthoritiesConverter();
         roles.setAuthoritiesClaimName("roles");
@@ -73,14 +78,55 @@ public class ResourceSecurityConfiguration {
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll()
-                        // Deployment-network isolation protects this ingress; Gateway never routes it.
-                        .requestMatchers("/internal/**").permitAll()
+                        .requestMatchers("/internal/**").denyAll()
                         .requestMatchers("/api/v1/carts", "/api/v1/carts/**").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, failure) -> problem(response, json, 401))
                         .accessDeniedHandler((request, response, failure) -> problem(response, json, 403)))
                 .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.jwtAuthenticationConverter(authentication))
+                        .authenticationEntryPoint((request, response, failure) -> problem(response, json, 401))
+                        .accessDeniedHandler((request, response, failure) -> problem(response, json, 403)));
+        return http.build();
+    }
+
+    @Bean
+    JwtDecoder internalJwtDecoder(@Value("${commercecore.security.issuer}") String issuer,
+            @Value("${commercecore.security.jwks-uri}") String jwks) {
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwks)
+                .jwsAlgorithm(SignatureAlgorithm.RS256).build();
+        JwtTimestampValidator timestamps = new JwtTimestampValidator(Duration.ZERO);
+        timestamps.setAllowEmptyExpiryClaim(false);
+        timestamps.setAllowEmptyNotBeforeClaim(false);
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(timestamps, new JwtIssuerValidator(issuer), jwt -> {
+            boolean valid = jwt.getAudience() != null && jwt.getAudience().contains("commercecore-internal")
+                    && "service".equals(jwt.getClaimAsString("token_kind"))
+                    && jwt.getSubject() != null && !jwt.getSubject().isBlank()
+                    && jwt.getSubject().equals(jwt.getClaimAsString("client_id"))
+                    && !jwt.hasClaim("roles") && jwt.getIssuedAt() != null
+                    && jwt.getId() != null && !jwt.getId().isBlank();
+            return valid ? OAuth2TokenValidatorResult.success() : OAuth2TokenValidatorResult.failure(
+                    new OAuth2Error("invalid_token", "Invalid service access token", null));
+        }));
+        return decoder;
+    }
+
+    @Bean
+    @Order(1)
+    SecurityFilterChain internalSecurityFilterChain(HttpSecurity http, ObjectMapper json,
+            @Qualifier("internalJwtDecoder") JwtDecoder decoder) throws Exception {
+        http.securityMatcher("/internal/**")
+                .csrf(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable).httpBasic(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable).requestCache(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(requests -> requests
+                        .requestMatchers("/internal/v1/carts/**").hasAuthority("SCOPE_cart.internal")
+                        .anyRequest().denyAll())
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint((request, response, failure) -> problem(response, json, 401))
+                        .accessDeniedHandler((request, response, failure) -> problem(response, json, 403)))
+                .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.decoder(decoder))
                         .authenticationEntryPoint((request, response, failure) -> problem(response, json, 401))
                         .accessDeniedHandler((request, response, failure) -> problem(response, json, 403)));
         return http.build();

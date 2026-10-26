@@ -74,8 +74,7 @@ public class ResourceSecurityConfiguration {
                 .authorizeHttpRequests(requests -> requests
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll()
-                        // Deployment-network isolation protects this ingress; Gateway never routes it.
-                        .requestMatchers("/internal/**").permitAll()
+                        .requestMatchers("/internal/**").denyAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/**", "/api/v1/categories", "/api/v1/categories/**").permitAll()
                         .requestMatchers("/api/v1/products", "/api/v1/products/**", "/api/v1/categories", "/api/v1/categories/**").hasRole("ADMIN")
                         .anyRequest().denyAll())

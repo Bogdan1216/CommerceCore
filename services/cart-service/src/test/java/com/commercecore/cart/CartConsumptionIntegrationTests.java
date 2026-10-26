@@ -206,7 +206,7 @@ class CartConsumptionIntegrationTests {
             String body = "[{\"productId\":\"" + productId + "\",\"quantity\":" + quantity + "}]";
             HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/internal/v1/carts/"
                     + cartId + "/consumptions/" + checkoutId)).timeout(Duration.ofSeconds(20))
-                    .header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build();
+                    .header("Authorization", "Bearer " + TestIdentity.serviceToken()).header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build();
             return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
         } catch (java.io.IOException exception) {
             throw new java.io.UncheckedIOException(exception);

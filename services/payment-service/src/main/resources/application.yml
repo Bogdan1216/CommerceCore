@@ -18,6 +18,9 @@ spring:
     default-schema: public
 
 commercecore:
+  machine:
+    token-uri: ${INTERNAL_TOKEN_URI:http://localhost:8086/oauth2/token}
+    client-secret: ${PAYMENT_SERVICE_CLIENT_SECRET}
   security:
     issuer: ${IDENTITY_ISSUER:http://localhost:8086}
     jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8086/.well-known/jwks.json}

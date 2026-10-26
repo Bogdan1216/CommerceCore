@@ -9,6 +9,8 @@ import com.commercecore.checkout.application.FulfillmentIntegrityException;
 import com.commercecore.checkout.domain.CheckoutSession;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -20,9 +22,18 @@ public class CartClient {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Cart(UUID id, List<Item> items) { }
     private final RestClient client;
+    private final RestClient internal;
 
     public CartClient(RestClient.Builder builder, @Value("${commercecore.services.cart}") String baseUrl) {
-        this.client = builder.clone().baseUrl(baseUrl).build();
+        this(builder, builder, baseUrl);
+    }
+
+    @Autowired
+    public CartClient(@Qualifier("checkoutHttpBuilder") RestClient.Builder publicBuilder,
+            @Qualifier("internalHttpBuilder") RestClient.Builder internalBuilder,
+            @Value("${commercecore.services.cart}") String baseUrl) {
+        client = publicBuilder.clone().baseUrl(baseUrl).build();
+        internal = internalBuilder.clone().baseUrl(baseUrl).build();
     }
 
     public Cart get(UUID id, String bearerToken) {
@@ -47,7 +58,7 @@ public class CartClient {
         List<Item> purchased = session.lines().stream()
                 .map(line -> new Item(line.productId(), line.quantity())).toList();
         try {
-            client.put().uri("/internal/v1/carts/{cartId}/consumptions/{checkoutId}", session.cartId(), session.id())
+            internal.put().uri("/internal/v1/carts/{cartId}/consumptions/{checkoutId}", session.cartId(), session.id())
                     .body(purchased).retrieve().toBodilessEntity();
         } catch (RestClientResponseException exception) {
             int status = exception.getStatusCode().value();

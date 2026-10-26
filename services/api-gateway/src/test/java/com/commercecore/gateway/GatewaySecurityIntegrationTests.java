@@ -109,7 +109,7 @@ class GatewaySecurityIntegrationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/internal", "/internal/v1/orders/123", "/internal/v1/inventory-reservations/123",
+    @ValueSource(strings = {"/oauth2/token", "/internal", "/internal/v1/orders/123", "/internal/v1/inventory-reservations/123",
             "/internal/v1/checkouts/123/payment-succeeded", "/unknown", "/api/v1/unknown"})
     void shouldNeverRouteInternalOrUnknownPathsEvenForAdmin(String path) throws Exception {
         int before = CALLS.get();

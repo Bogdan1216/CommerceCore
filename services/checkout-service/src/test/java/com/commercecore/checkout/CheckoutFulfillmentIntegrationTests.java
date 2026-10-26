@@ -279,7 +279,7 @@ class CheckoutFulfillmentIntegrationTests {
             String body = "{\"paymentAttemptId\":\"" + paymentId + "\",\"orderId\":\"" + orderId + "\"}";
             HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port
                     + "/internal/v1/checkouts/" + plan.id() + "/payment-succeeded"))
-                    .timeout(Duration.ofSeconds(25)).header("Content-Type", "application/json")
+                    .timeout(Duration.ofSeconds(25)).header("Authorization", "Bearer " + TestIdentity.serviceToken()).header("Content-Type", "application/json")
                     .PUT(HttpRequest.BodyPublishers.ofString(body)).build();
             return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
         } catch (java.io.IOException exception) {
