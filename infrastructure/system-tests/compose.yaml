@@ -1,0 +1,27 @@
+# Explicit test overlay only; never included by normal Compose or Maven verification.
+services:
+  payment-service:
+    image: commercecore/payment-service:system-tests
+    build:
+      context: .
+      dockerfile: infrastructure/system-tests/payment-fixture/Dockerfile
+      target: payment-fixture
+    environment:
+      SYSTEM_STRIPE_URL: http://stripe-fixture:19090
+
+  stripe-fixture:
+    image: commercecore/stripe-fixture:system-tests
+    build:
+      context: .
+      dockerfile: infrastructure/system-tests/payment-fixture/Dockerfile
+      target: stripe-fixture
+    init: true
+    mem_limit: 128m
+    networks: [backend]
+    environment:
+      SYSTEM_STRIPE_KEY: ${STRIPE_SECRET_KEY:?Synthetic key supplied by the runner}
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, 'http://127.0.0.1:19090/health']
+      interval: 5s
+      timeout: 3s
+      retries: 12
