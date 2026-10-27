@@ -69,6 +69,23 @@ class ProductHttpIntegrationTests {
     }
 
     @Test
+    void shouldRejectDeletingCategoryWithProductsWithoutChangingCatalog() throws IOException, InterruptedException {
+        Product product = persistProduct("BOOK-001", "java-book");
+        UUID categoryId = product.getCategory().getId();
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/v1/categories/" + categoryId))
+                .header("Authorization", TestIdentity.bearer()).timeout(Duration.ofSeconds(10)).DELETE().build();
+
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertProblem(response, 409, "Category in use", "CATEGORY_IN_USE");
+        }
+
+        assertThat(categoryRepository.existsById(categoryId)).isTrue();
+        assertProductUnchanged(product);
+    }
+
+    @Test
     void shouldCreateProductAndReturnPersistedState() throws IOException, InterruptedException {
         UUID categoryId = createCategory();
 
@@ -118,7 +135,7 @@ class ProductHttpIntegrationTests {
     void shouldReturnNotFoundProblemForUnknownCategoryWithoutPersistingProduct() throws IOException, InterruptedException {
         HttpResponse<String> response = post(VALID_REQUEST.replace("CATEGORY_ID", UUID.randomUUID().toString()));
 
-        assertProblem(response, 404, "Category not found");
+        assertProblem(response, 404, "Category not found", "CATEGORY_NOT_FOUND");
         assertThat(productRepository.count()).isZero();
     }
 
@@ -127,7 +144,7 @@ class ProductHttpIntegrationTests {
     void shouldReturnBadRequestProblemForInvalidProductFields(String body) throws IOException, InterruptedException {
         HttpResponse<String> response = post(body.replace("CATEGORY_ID", createCategory().toString()));
 
-        assertProblem(response, 400, "Invalid product input");
+        assertProblem(response, 400, "Invalid product input", "INVALID_PRODUCT_INPUT");
         assertThat(productRepository.count()).isZero();
     }
 
@@ -159,7 +176,8 @@ class ProductHttpIntegrationTests {
 
         HttpResponse<String> response = post(duplicate);
 
-        assertProblem(response, 409, identifier.equals("sku") ? "Duplicate product SKU" : "Duplicate product slug");
+        assertProblem(response, 409, identifier.equals("sku") ? "Duplicate product SKU" : "Duplicate product slug",
+                identifier.equals("sku") ? "DUPLICATE_PRODUCT_SKU" : "DUPLICATE_PRODUCT_SLUG");
         assertThat(productRepository.count()).isEqualTo(1);
         UUID id = UUID.fromString(JsonPath.read(first.body(), "$.id"));
         assertThat(productRepository.findBySku(" Book-SKU ").orElseThrow().getId()).isEqualTo(id);
@@ -197,14 +215,14 @@ class ProductHttpIntegrationTests {
     void shouldReturnNotFoundProblemForUnknownProductId() throws IOException, InterruptedException {
         HttpResponse<String> response = get(UUID.randomUUID().toString());
 
-        assertProblem(response, 404, "Product not found");
+        assertProblem(response, 404, "Product not found", "PRODUCT_NOT_FOUND");
         assertThat(JsonPath.<String>read(response.body(), "$.detail"))
                 .isEqualTo("No product exists with the requested ID.");
     }
 
     @Test
     void shouldReturnBadRequestProblemForMalformedProductId() throws IOException, InterruptedException {
-        assertProblem(get("not-a-uuid"), 400, "Bad Request");
+        assertProblem(get("not-a-uuid"), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @Test
@@ -224,7 +242,7 @@ class ProductHttpIntegrationTests {
 
     @Test
     void shouldReturnBadRequestProblemForMalformedCategoryFilter() throws IOException, InterruptedException {
-        assertProblem(getPath("/api/v1/products?categoryId=not-a-uuid"), 400, "Bad Request");
+        assertProblem(getPath("/api/v1/products?categoryId=not-a-uuid"), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @ParameterizedTest
@@ -311,7 +329,7 @@ class ProductHttpIntegrationTests {
     void shouldReturnNotFoundProblemWhenUpdatingUnknownProduct() throws IOException, InterruptedException {
         String body = VALID_REQUEST.replace("CATEGORY_ID", createCategory().toString());
 
-        assertProblem(put(UUID.randomUUID().toString(), body), 404, "Product not found");
+        assertProblem(put(UUID.randomUUID().toString(), body), 404, "Product not found", "PRODUCT_NOT_FOUND");
         assertThat(productRepository.count()).isZero();
     }
 
@@ -320,7 +338,7 @@ class ProductHttpIntegrationTests {
         Product original = persistProduct("BOOK-001", "java-book");
         String body = VALID_REQUEST.replace("CATEGORY_ID", UUID.randomUUID().toString());
 
-        assertProblem(put(original.getId().toString(), body), 404, "Category not found");
+        assertProblem(put(original.getId().toString(), body), 404, "Category not found", "CATEGORY_NOT_FOUND");
         assertProductUnchanged(original);
     }
 
@@ -328,7 +346,7 @@ class ProductHttpIntegrationTests {
     void shouldReturnBadRequestProblemWhenUpdatingMalformedProductId() throws IOException, InterruptedException {
         String body = VALID_REQUEST.replace("CATEGORY_ID", createCategory().toString());
 
-        assertProblem(put("not-a-uuid", body), 400, "Bad Request");
+        assertProblem(put("not-a-uuid", body), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @ParameterizedTest
@@ -339,7 +357,7 @@ class ProductHttpIntegrationTests {
         HttpResponse<String> response = put(original.getId().toString(),
                 body.replace("CATEGORY_ID", original.getCategory().getId().toString()));
 
-        assertProblem(response, 400, "Invalid product input");
+        assertProblem(response, 400, "Invalid product input", "INVALID_PRODUCT_INPUT");
         assertProductUnchanged(original);
     }
 
@@ -375,7 +393,8 @@ class ProductHttpIntegrationTests {
 
         HttpResponse<String> response = put(original.getId().toString(), body);
 
-        assertProblem(response, 409, identifier.equals("sku") ? "Duplicate product SKU" : "Duplicate product slug");
+        assertProblem(response, 409, identifier.equals("sku") ? "Duplicate product SKU" : "Duplicate product slug",
+                identifier.equals("sku") ? "DUPLICATE_PRODUCT_SKU" : "DUPLICATE_PRODUCT_SLUG");
         assertProductUnchanged(original);
         assertProductUnchanged(other);
         assertThat(productRepository.count()).isEqualTo(2);
@@ -397,14 +416,14 @@ class ProductHttpIntegrationTests {
     void shouldReturnNotFoundProblemWhenDeletingUnknownProduct() throws IOException, InterruptedException {
         HttpResponse<String> response = delete(UUID.randomUUID().toString());
 
-        assertProblem(response, 404, "Product not found");
+        assertProblem(response, 404, "Product not found", "PRODUCT_NOT_FOUND");
         assertThat(JsonPath.<String>read(response.body(), "$.detail"))
                 .isEqualTo("No product exists with the requested ID.");
     }
 
     @Test
     void shouldReturnBadRequestProblemWhenDeletingMalformedProductId() throws IOException, InterruptedException {
-        assertProblem(delete("not-a-uuid"), 400, "Bad Request");
+        assertProblem(delete("not-a-uuid"), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @Test
@@ -488,11 +507,12 @@ class ProductHttpIntegrationTests {
                 .getId();
     }
 
-    private void assertProblem(HttpResponse<String> response, int status, String title) {
+    private void assertProblem(HttpResponse<String> response, int status, String title, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
         assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(status);
         assertThat(JsonPath.<String>read(response.body(), "$.title")).isEqualTo(title);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo(code);
         assertThat(response.body()).doesNotContain("stackTrace", "org.hibernate", "SQLException");
     }
 

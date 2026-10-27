@@ -167,7 +167,9 @@ class CheckoutIntegrationTests {
     @ValueSource(strings = {"", " ", "invalid key", "too-long"})
     void shouldRejectInvalidIdempotencyKeys(String key) throws Exception {
         String value = key.equals("too-long") ? "x".repeat(129) : key;
-        assertThat(post(value, "{\"cartId\":\"" + CART + "\"}").statusCode()).isEqualTo(400);
+        HttpResponse<String> response = post(value, "{\"cartId\":\"" + CART + "\"}");
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("INVALID_CHECKOUT_INPUT");
         verify(carts, never()).get(any(), org.mockito.ArgumentMatchers.anyString());
     }
 
@@ -206,7 +208,9 @@ class CheckoutIntegrationTests {
     @Test
     void shouldRejectKeyReuseForAnotherCart() throws Exception {
         service.initiate("same-key", CART, TestIdentity.CUSTOMER, TestIdentity.token(TestIdentity.CUSTOMER, "USER"));
-        assertThat(post("same-key", "{\"cartId\":\"" + UUID.randomUUID() + "\"}").statusCode()).isEqualTo(409);
+        HttpResponse<String> response = post("same-key", "{\"cartId\":\"" + UUID.randomUUID() + "\"}");
+        assertThat(response.statusCode()).isEqualTo(409);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("CHECKOUT_CONFLICT");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM checkout.checkout_sessions", Long.class)).isEqualTo(1);
     }
 

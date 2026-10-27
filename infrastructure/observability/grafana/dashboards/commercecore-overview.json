@@ -289,7 +289,7 @@
       "id": 7,
       "title": "Database pool connections",
       "type": "timeseries",
-      "description": "Seven database-backed services; Gateway has no datasource. Pending connections can indicate pressure.",
+      "description": "Eight database-backed services; Gateway has no datasource. Pending connections can indicate pressure.",
       "datasource": {
         "type": "prometheus",
         "uid": "commercecore-prometheus"

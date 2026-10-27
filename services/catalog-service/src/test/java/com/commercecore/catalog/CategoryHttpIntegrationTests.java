@@ -84,7 +84,7 @@ class CategoryHttpIntegrationTests {
 
         HttpResponse<String> response = post(body);
 
-        assertProblem(response, 400, "Invalid category input");
+        assertProblem(response, 400, "Invalid category input", "INVALID_CATEGORY_INPUT");
         assertThat(categoryRepository.count()).isEqualTo(countBefore);
     }
 
@@ -104,7 +104,7 @@ class CategoryHttpIntegrationTests {
 
         HttpResponse<String> duplicate = post(body);
 
-        assertProblem(duplicate, 409, "Duplicate category slug");
+        assertProblem(duplicate, 409, "Duplicate category slug", "DUPLICATE_CATEGORY_SLUG");
         assertThat(categoryRepository.count()).isEqualTo(countBefore);
     }
 
@@ -128,14 +128,14 @@ class CategoryHttpIntegrationTests {
     void shouldReturnNotFoundProblemForUnknownCategoryId() throws IOException, InterruptedException {
         HttpResponse<String> response = get("/api/v1/categories/" + UUID.randomUUID());
 
-        assertProblem(response, 404, "Category not found");
+        assertProblem(response, 404, "Category not found", "CATEGORY_NOT_FOUND");
         assertThat(JsonPath.<String>read(response.body(), "$.detail"))
                 .isEqualTo("No category exists with the requested ID.");
     }
 
     @Test
     void shouldReturnBadRequestProblemForMalformedCategoryId() throws IOException, InterruptedException {
-        assertProblem(get("/api/v1/categories/not-a-uuid"), 400, "Bad Request");
+        assertProblem(get("/api/v1/categories/not-a-uuid"), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @Test
@@ -206,14 +206,14 @@ class CategoryHttpIntegrationTests {
                 {"name":"Books","slug":"books"}
                 """);
 
-        assertProblem(response, 404, "Category not found");
+        assertProblem(response, 404, "Category not found", "CATEGORY_NOT_FOUND");
         assertThat(JsonPath.<String>read(response.body(), "$.detail"))
                 .isEqualTo("No category exists with the requested ID.");
     }
 
     @Test
     void shouldReturnBadRequestProblemWhenUpdatingMalformedCategoryId() throws IOException, InterruptedException {
-        assertProblem(put("not-a-uuid", "{\"name\":\"Books\",\"slug\":\"books\"}"), 400, "Bad Request");
+        assertProblem(put("not-a-uuid", "{\"name\":\"Books\",\"slug\":\"books\"}"), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @ParameterizedTest
@@ -223,7 +223,7 @@ class CategoryHttpIntegrationTests {
         Instant timestamp = Instant.parse("2026-01-01T10:00:00Z");
         categoryRepository.saveAndFlush(new Category(id, "Laptops", "laptops", timestamp, timestamp));
 
-        assertProblem(put(id.toString(), body), 400, "Invalid category input");
+        assertProblem(put(id.toString(), body), 400, "Invalid category input", "INVALID_CATEGORY_INPUT");
 
         Category persisted = categoryRepository.findById(id).orElseThrow();
         assertThat(persisted.getName()).isEqualTo("Laptops");
@@ -240,7 +240,7 @@ class CategoryHttpIntegrationTests {
 
         HttpResponse<String> response = put(id.toString(), "{\"name\":\"Changed\",\"slug\":\"music\"}");
 
-        assertProblem(response, 409, "Duplicate category slug");
+        assertProblem(response, 409, "Duplicate category slug", "DUPLICATE_CATEGORY_SLUG");
         Category persisted = categoryRepository.findById(id).orElseThrow();
         assertThat(persisted.getName()).isEqualTo("Books");
         assertThat(persisted.getSlug()).isEqualTo("books");
@@ -278,14 +278,14 @@ class CategoryHttpIntegrationTests {
     void shouldReturnNotFoundProblemWhenDeletingUnknownCategory() throws IOException, InterruptedException {
         HttpResponse<String> response = delete(UUID.randomUUID().toString());
 
-        assertProblem(response, 404, "Category not found");
+        assertProblem(response, 404, "Category not found", "CATEGORY_NOT_FOUND");
         assertThat(JsonPath.<String>read(response.body(), "$.detail"))
                 .isEqualTo("No category exists with the requested ID.");
     }
 
     @Test
     void shouldReturnBadRequestProblemWhenDeletingMalformedCategoryId() throws IOException, InterruptedException {
-        assertProblem(delete("not-a-uuid"), 400, "Bad Request");
+        assertProblem(delete("not-a-uuid"), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @Test
@@ -340,12 +340,13 @@ class CategoryHttpIntegrationTests {
         }
     }
 
-    private void assertProblem(HttpResponse<String> response, int status, String title) {
+    private void assertProblem(HttpResponse<String> response, int status, String title, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow())
                 .startsWith("application/problem+json");
         assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(status);
         assertThat(JsonPath.<String>read(response.body(), "$.title")).isEqualTo(title);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo(code);
         assertThat(response.body()).doesNotContain("stackTrace", "org.hibernate", "SQLException");
     }
 

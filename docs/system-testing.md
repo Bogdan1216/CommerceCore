@@ -215,10 +215,12 @@ local gate is intentionally explicit rather than an automatic PR workflow.
 ## Limits
 
 No real financial payment, production email deliverability, provider chaos,
-arbitrary network partition, sustained load, TLS deployment or security-hardening
-campaign is demonstrated. SMTP can physically duplicate after ambiguous acceptance
+arbitrary network partition, sustained load, TLS deployment or production security
+certification is demonstrated. SMTP can physically duplicate after ambiguous acceptance
 despite one logical command. Failed/exhausted work still needs the documented
 manual recovery design; payment-failure cancellation/refunds and reservation expiry
 remain unimplemented. The test provider is volatile and is not a Stripe emulator.
-Performance/security hardening, frontend, brokers, tracing and cloud deployment
-remain separate work. No new ADR or business migration is required by this gate.
+The separate [performance/security harness](performance-security.md) now records
+bounded workloads and security controls. Frontend, public-release hardening,
+conditional brokers/tracing and cloud deployment remain separate work. No new ADR
+or business migration is required by this gate.

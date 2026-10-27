@@ -56,6 +56,7 @@ class GatewaySecurityIntegrationTests {
         try (HttpClient client = HttpClient.newHttpClient()) {
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).isEqualTo(413);
+            assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("REQUEST_TOO_LARGE");
             assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
             assertThat(CALLS.get()).isEqualTo(before);
         }
@@ -120,7 +121,9 @@ class GatewaySecurityIntegrationTests {
     @ValueSource(strings = {"POST", "PUT", "DELETE"})
     void shouldRestrictCatalogWritesToAdmin(String method) throws Exception {
         String path = "/api/v1/categories" + (method.equals("POST") ? "" : "/123");
-        assertThat(request(method, path, TestIdentity.token(TestIdentity.CUSTOMER, "USER")).statusCode()).isEqualTo(403);
+        HttpResponse<String> forbidden = request(method, path, TestIdentity.token(TestIdentity.CUSTOMER, "USER"));
+        assertThat(forbidden.statusCode()).isEqualTo(403);
+        assertThat(JsonPath.<String>read(forbidden.body(), "$.code")).isEqualTo("ACCESS_DENIED");
         assertThat(request(method, path, TestIdentity.token(TestIdentity.CUSTOMER, "ADMIN")).statusCode()).isEqualTo(200);
     }
 
@@ -136,6 +139,7 @@ class GatewaySecurityIntegrationTests {
         int before = CALLS.get();
         HttpResponse<String> response = request("GET", "/api/v1/carts", TestIdentity.invalidToken(defect));
         assertThat(response.statusCode()).isEqualTo(401);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("AUTHENTICATION_REQUIRED");
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
         assertThat(CALLS.get()).isEqualTo(before);
     }
