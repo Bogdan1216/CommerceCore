@@ -9,7 +9,8 @@ workflow recovery. It is a portfolio project developed in reviewable increments.
 The backend is feature-complete for the first frontend journey: register/login,
 browse Catalog, manage an owned Cart, initialize checkout using authoritative
 backend prices, confirm a Stripe test payment, and read owned purchase state.
-A React/TypeScript application and browser E2E verification are the next milestone.
+An original React/TypeScript frontend now implements customer and administrative
+screens against that contract. Full authenticated browser E2E remains to be verified.
 This is a locally verified backend, not a public production deployment.
 
 The backend public API is frozen for frontend implementation, subject only to bug fixes or explicitly reviewed contract changes.
@@ -104,8 +105,8 @@ regressions remain disclosed; local success is not a production capacity guarant
 
 ## Next milestones
 
-1. Implement React/TypeScript against the frozen public contract, reviewing browser
-   authentication storage, same-origin/CORS and Stripe.js integration explicitly.
+1. Verify the new [React/TypeScript frontend](frontend/README.md) against real ADMIN
+   and Stripe sandbox browser workflows; review deployment-specific browser security.
 2. Verify the full product through browser/customer E2E flows.
 3. Complete deployment-specific public-release hardening: TLS/ingress, abuse
    controls, key/secret rotation, retention/backups and email delivery operations.
@@ -123,4 +124,4 @@ domain operations, and add infrastructure only for a concrete need. See
 
 `services/` contains backend applications; `infrastructure/` contains runtime and
 verification tooling; `docs/` contains contracts and decisions; `frontend/` is
-reserved for the next milestone.
+the React/TypeScript application.
