@@ -139,6 +139,7 @@ public class ResourceSecurityConfiguration {
         if (status == 401) response.setHeader("WWW-Authenticate", "Bearer");
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(status),
                 status == 401 ? "A valid bearer access token is required." : "This operation is not permitted.");
+        problem.setProperty("code", status == 401 ? "AUTHENTICATION_REQUIRED" : "ACCESS_DENIED");
         json.writeValue(response.getOutputStream(), problem);
     }
 }

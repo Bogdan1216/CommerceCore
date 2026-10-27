@@ -282,7 +282,9 @@ class IdentitySecurityIntegrationTests {
         assertThat(hash.equals(PASSWORD)).isFalse();
         assertThat(passwords.matches(PASSWORD, hash)).isTrue();
         assertThat(response.body().contains(PASSWORD)).isFalse();
-        assertThat(register(EMAIL.toUpperCase(java.util.Locale.ROOT), PASSWORD).statusCode()).isEqualTo(409);
+        HttpResponse<String> duplicate = register(EMAIL.toUpperCase(java.util.Locale.ROOT), PASSWORD);
+        assertThat(duplicate.statusCode()).isEqualTo(409);
+        assertThat(JsonPath.<String>read(duplicate.body(), "$.code")).isEqualTo("DUPLICATE_EMAIL");
         assertThat(count("identity.users")).isEqualTo(1);
     }
 
@@ -309,6 +311,7 @@ class IdentitySecurityIntegrationTests {
                     "{\"email\":\"" + EMAIL + "\",\"password\":\"valid length \\uD800\"}", null)
                 : register(email, password);
         assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("INVALID_IDENTITY_INPUT");
         assertThat(count("identity.users")).isZero();
     }
 
@@ -328,6 +331,7 @@ class IdentitySecurityIntegrationTests {
         HttpResponse<String> incorrect = login(EMAIL, "incorrect password");
         HttpResponse<String> unknown = login("missing@example.test", "incorrect password");
         assertThat(incorrect.statusCode()).isEqualTo(401);
+        assertThat(JsonPath.<String>read(incorrect.body(), "$.code")).isEqualTo("AUTHENTICATION_FAILED");
         assertThat(unknown.statusCode()).isEqualTo(401);
         assertThat(incorrect.body()).isEqualTo(unknown.body());
         assertThat(incorrect.headers().firstValue("Content-Type").orElse("")).contains("application/problem+json");

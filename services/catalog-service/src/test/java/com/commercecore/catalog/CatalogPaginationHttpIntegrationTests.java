@@ -123,6 +123,8 @@ class CatalogPaginationHttpIntegrationTests {
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
         assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(400);
+        assertThat(JsonPath.<String>read(response.body(), "$.code"))
+                .isEqualTo(query.contains("abc") ? "INVALID_REQUEST" : "INVALID_PAGINATION");
         assertThat(JsonPath.<String>read(response.body(), "$.detail")).isNotBlank();
         assertThat(response.body()).doesNotContain("stackTrace", "SQLException", "org.hibernate");
     }

@@ -139,9 +139,15 @@ public class GatewaySecurityConfiguration {
             case 401 -> "A valid bearer access token is required.";
             case 403 -> "This operation is not permitted.";
             case 503 -> "The authentication service is temporarily unavailable.";
-            default -> throw new IllegalArgumentException("Unsupported authentication failure status");
+            default -> throw new IllegalArgumentException("Unsupported gateway failure status");
         };
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(status), detail);
+        problem.setProperty("code", switch (status) {
+            case 401 -> "AUTHENTICATION_REQUIRED";
+            case 403 -> "ACCESS_DENIED";
+            case 503 -> "AUTHENTICATION_UNAVAILABLE";
+            default -> throw new IllegalArgumentException("Unsupported gateway failure status");
+        });
         return response.writeWith(Mono.just(response.bufferFactory().wrap(json.writeValueAsBytes(problem))));
     }
 }

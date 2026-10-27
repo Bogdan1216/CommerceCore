@@ -102,12 +102,12 @@ class PaymentHttpIntegrationTests {
 
     @Test
     void shouldReturnNotFoundProblemForMissingAttempt() throws IOException, InterruptedException {
-        assertProblem(request("GET", PATH + "/" + UUID.randomUUID(), null), 404, "Payment attempt not found");
+        assertProblem(request("GET", PATH + "/" + UUID.randomUUID(), null), 404, "Payment attempt not found", "PAYMENT_ATTEMPT_NOT_FOUND");
     }
 
     @Test
     void shouldReturnBadRequestForMalformedUuid() throws IOException, InterruptedException {
-        assertProblem(request("GET", PATH + "/not-a-uuid", null), 400, "Bad Request");
+        assertProblem(request("GET", PATH + "/not-a-uuid", null), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @Test
@@ -120,11 +120,12 @@ class PaymentHttpIntegrationTests {
         assertThat(paymentAttemptRepository.count()).isZero();
     }
 
-    private void assertProblem(HttpResponse<String> response, int status, String title) {
+    private void assertProblem(HttpResponse<String> response, int status, String title, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
         assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(status);
         assertThat(JsonPath.<String>read(response.body(), "$.title")).isEqualTo(title);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo(code);
         assertThat(JsonPath.<String>read(response.body(), "$.detail")).isNotBlank();
         assertThat(response.body()).doesNotContain("stackTrace", "org.hibernate", "SQLException", "payment_attempts", "Exception");
     }

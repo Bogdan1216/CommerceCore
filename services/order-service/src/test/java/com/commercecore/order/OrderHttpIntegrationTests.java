@@ -103,7 +103,7 @@ class OrderHttpIntegrationTests {
         assertThat(persisted.getItems()).usingRecursiveFieldByFieldElementComparatorIgnoringFields("order")
                 .containsExactlyElementsOf(before.getItems());
 
-        assertProblem(request("POST", PATH + "/" + orderId + "/cancel", null), 409, "Invalid order state");
+        assertProblem(request("POST", PATH + "/" + orderId + "/cancel", null), 409, "Invalid order state", "INVALID_ORDER_STATE");
 
         assertThat(getOrderService.getInternal(orderId).getUpdatedAt()).isEqualTo(persisted.getUpdatedAt());
     }
@@ -113,7 +113,7 @@ class OrderHttpIntegrationTests {
     void shouldReturnNotFoundForMissingOrder(String method) throws IOException, InterruptedException {
         String path = PATH + "/" + UUID.randomUUID() + (method.equals("POST") ? "/cancel" : "");
 
-        assertProblem(request(method, path, null), 404, "Order not found");
+        assertProblem(request(method, path, null), 404, "Order not found", "ORDER_NOT_FOUND");
     }
 
     @ParameterizedTest
@@ -121,7 +121,7 @@ class OrderHttpIntegrationTests {
     void shouldReturnBadRequestForMalformedOrderId(String method) throws IOException, InterruptedException {
         String path = PATH + "/not-a-uuid" + (method.equals("POST") ? "/cancel" : "");
 
-        assertProblem(request(method, path, null), 400, "Bad Request");
+        assertProblem(request(method, path, null), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @Test
@@ -160,11 +160,12 @@ class OrderHttpIntegrationTests {
         }
     }
 
-    private void assertProblem(HttpResponse<String> response, int status, String title) {
+    private void assertProblem(HttpResponse<String> response, int status, String title, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
         assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(status);
         assertThat(JsonPath.<String>read(response.body(), "$.title")).isEqualTo(title);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo(code);
         assertThat(JsonPath.<String>read(response.body(), "$.detail")).isNotBlank();
         assertThat(response.body()).doesNotContain("stackTrace", "org.hibernate", "SQLException", "order_items", "Exception");
     }
