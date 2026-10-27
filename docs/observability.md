@@ -88,6 +88,11 @@ Passwords, bearer/refresh credentials, Stripe keys/webhook secrets, private keys
 SQL parameters and request/response bodies must not be logged. No DEBUG logging
 or new log aggregation service is enabled.
 
+Compose bounds each application's Docker JSON logs to three 10 MB files. This is
+a short local diagnostic window, not an audit archive; sustained load can rotate
+earlier entries. Preserve only reviewed, redacted diagnostics when needed. The
+load harness checks fixture-setup logs before generating high-volume read traffic.
+
 ## Metrics and dashboard
 
 All nine applications use Boot-managed `micrometer-registry-prometheus` and a

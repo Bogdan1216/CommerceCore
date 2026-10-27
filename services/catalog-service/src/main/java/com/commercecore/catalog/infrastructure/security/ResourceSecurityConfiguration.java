@@ -51,7 +51,7 @@ public class ResourceSecurityConfiguration {
                 subject = false;
             }
             Object roles = jwt.getClaims().get("roles");
-            boolean valid = subject && roles instanceof List<?> list && !list.isEmpty()
+            boolean valid = subject && !jwt.getClaims().containsKey("token_kind") && roles instanceof List<?> list && !list.isEmpty()
                     && list.stream().allMatch(role -> role instanceof String && Set.of("USER", "ADMIN").contains(role))
                     && jwt.getAudience() != null && jwt.getAudience().contains(audience);
             return valid ? OAuth2TokenValidatorResult.success() : OAuth2TokenValidatorResult.failure(

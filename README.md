@@ -10,7 +10,7 @@ for demonstrating professional Java and Spring backend engineering.
   Spring Boot modules, plus `checkout-service` for initiation and payment fulfillment
   and `identity-service` for authentication, with `api-gateway` as the public edge
   and `notification-service` for durable order confirmations.
-- Java 21 configuration and Spring Boot 4.1.1 dependency/plugin management
+- Java 21 configuration and Spring Boot 4.1.2 dependency/plugin management
   inherited from `spring-boot-starter-parent`.
 - Repository directories, ignore rules, and editor formatting defaults.
 
@@ -302,6 +302,9 @@ See [observability setup, metric semantics and trust limits](docs/observability.
 
 ## Continuous integration
 
+Local [performance characterization and security checks](docs/performance-security.md)
+cover bounded k6 workloads, API abuse probes and the current deployment limits.
+
 The explicit [system E2E/resilience gate](docs/system-testing.md) exercises an
 isolated real Compose stack, recovery and SMTP; it runs separately from Maven/PR
 verification. An optional Stripe sandbox journey is documented separately from
@@ -336,8 +339,8 @@ contracts. Cross-service database access and shared domain entities are forbidde
 | `checkout-service` | Checkout orchestration and fulfillment |
 | `api-gateway` | External entry point and routing |
 
-Further technology roadmap: Redis, Kafka, React, TypeScript,
-and distributed tracing.
+A React/TypeScript frontend remains planned. Redis, Kafka and distributed tracing
+may be introduced only when workload or deployment requirements justify them.
 
 ## Repository layout
 

@@ -20,12 +20,18 @@ management:
 spring:
   application:
     name: api-gateway
+  webflux:
+    problemdetails:
+      enabled: true
   cloud:
     discovery:
       enabled: false
     gateway:
       server:
         webflux:
+          httpclient:
+            connect-timeout: 3000
+            response-timeout: 30s
           default-filters:
             - RemoveRequestHeader=X-User-Id
             - RemoveRequestHeader=X-Roles

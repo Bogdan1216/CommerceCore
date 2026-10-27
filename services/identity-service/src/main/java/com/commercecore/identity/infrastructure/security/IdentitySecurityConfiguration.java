@@ -91,7 +91,8 @@ public class IdentitySecurityConfiguration {
                     } catch (IllegalArgumentException exception) {
                         validSubject = false;
                     }
-                    boolean valid = validSubject && validRoles && jwt.getAudience() != null
+                    boolean valid = validSubject && validRoles && !jwt.getClaims().containsKey("token_kind")
+                            && jwt.getAudience() != null
                             && jwt.getAudience().contains(settings.audience())
                             && keys.keyId().equals(jwt.getHeaders().get("kid")) && jwt.getId() != null && !jwt.getId().isBlank()
                             && jwt.getIssuedAt() != null && !jwt.getIssuedAt().isAfter(clock.instant())

@@ -63,7 +63,7 @@ class ResourceAuthorizationIntegrationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"malformed", "forged", "key", "expired", "issuer", "audience", "subject", "roles", "not-before", "algorithm"})
+    @ValueSource(strings = {"malformed", "forged", "key", "expired", "issuer", "audience", "subject", "roles", "not-before", "algorithm", "token-kind"})
     void shouldRejectUntrustedJwtThroughTheRealJwksAndFilterChain(String defect) throws Exception {
         String token = TestIdentity.invalidToken(defect);
         HttpResponse<String> response = request("POST", "/api/v1/carts", "{}", token);

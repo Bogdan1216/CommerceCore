@@ -5,7 +5,7 @@
 Internal workflow APIs now require OAuth2 Client Credentials service identities.
 Network placement, an `/internal` path, an ADMIN user token and an arbitrary
 signed JWT are not sufficient. Identity is the sole issuer, using Spring
-Security Authorization Server 7.1.1 managed by Boot 4.1.1. User login/refresh,
+Security Authorization Server 7.1.2 managed by Boot 4.1.2. User login/refresh,
 ownership and Stripe signature authentication retain their existing contracts.
 
 See the [current service identity diagram](architecture.md#internal-service-identity).

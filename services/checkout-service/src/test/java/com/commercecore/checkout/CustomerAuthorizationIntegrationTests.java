@@ -117,7 +117,7 @@ class CustomerAuthorizationIntegrationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"malformed", "forged", "key", "expired", "issuer", "audience", "subject", "roles", "not-before", "algorithm"})
+    @ValueSource(strings = {"malformed", "forged", "key", "expired", "issuer", "audience", "subject", "roles", "not-before", "algorithm", "token-kind"})
     void shouldRejectInvalidJwtBeforeCheckoutEffects(String defect) throws Exception {
         assertThat(post("invalid-token", "{\"cartId\":\"" + cart + "\"}", TestIdentity.invalidToken(defect)).statusCode()).isEqualTo(401);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM checkout.checkout_sessions", Long.class)).isZero();

@@ -31,6 +31,7 @@ class GatewaySecurityIntegrationTests {
     private static final AtomicReference<String> AUTHORIZATION = new AtomicReference<>();
     private static final AtomicReference<String> PATH = new AtomicReference<>();
     private static final AtomicReference<Boolean> SPOOFED = new AtomicReference<>();
+    private static final AtomicReference<byte[]> BODY = new AtomicReference<>();
     private static final HttpServer DOWNSTREAM = downstream();
 
     @DynamicPropertySource
@@ -42,6 +43,37 @@ class GatewaySecurityIntegrationTests {
     }
 
     private final int port;
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldRejectOversizedBodiesBeforeForwardingIncludingChunkedInput(boolean chunked) throws Exception {
+        int before = CALLS.get();
+        byte[] payload = new byte[1024 * 1024 + 1];
+        var publisher = chunked ? HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(payload))
+                : HttpRequest.BodyPublishers.ofByteArray(payload);
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/auth/login"))
+                .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json").POST(publisher).build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(413);
+            assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
+            assertThat(CALLS.get()).isEqualTo(before);
+        }
+    }
+
+    @Test
+    void shouldPreserveBodiesAtTheDocumentedLimit() throws Exception {
+        int before = CALLS.get();
+        byte[] payload = "x".repeat(1024 * 1024).getBytes(StandardCharsets.UTF_8);
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/auth/login"))
+                .timeout(Duration.ofSeconds(15)).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(payload)).build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            assertThat(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+            assertThat(CALLS.get()).isEqualTo(before + 1);
+            assertThat(BODY.get()).isEqualTo(payload);
+        }
+    }
 
     @Autowired
     GatewaySecurityIntegrationTests(@LocalServerPort int port) { this.port = port; }
@@ -99,7 +131,7 @@ class GatewaySecurityIntegrationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"malformed", "forged", "key", "expired", "issuer", "audience", "subject", "roles", "not-before", "algorithm"})
+    @ValueSource(strings = {"malformed", "forged", "key", "expired", "issuer", "audience", "subject", "roles", "not-before", "algorithm", "token-kind"})
     void shouldRejectUntrustedJwtUsingActualNimbusAndLocalJwks(String defect) throws Exception {
         int before = CALLS.get();
         HttpResponse<String> response = request("GET", "/api/v1/carts", TestIdentity.invalidToken(defect));
@@ -182,7 +214,7 @@ class GatewaySecurityIntegrationTests {
                 PATH.set(exchange.getRequestURI().toString());
                 SPOOFED.set(List.of("X-User-Id", "X-Roles", "X-Authenticated-User", "X-Username").stream()
                         .anyMatch(header -> exchange.getRequestHeaders().containsKey(header)));
-                exchange.getRequestBody().readAllBytes();
+                BODY.set(exchange.getRequestBody().readAllBytes());
                 byte[] body = "{}".getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("X-Test-Correlation-Id", exchange.getRequestHeaders().getFirst("X-Correlation-Id"));
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
