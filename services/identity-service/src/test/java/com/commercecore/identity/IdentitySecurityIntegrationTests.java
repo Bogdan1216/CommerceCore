@@ -393,7 +393,7 @@ class IdentitySecurityIntegrationTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"issuer", "audience", "expired", "future-nbf", "missing-exp", "missing-aud",
-            "bad-roles", "unknown-role", "bad-subject", "malformed", "signature", "other-key", "hmac"})
+            "bad-roles", "unknown-role", "bad-subject", "malformed", "signature", "other-key", "hmac", "token-kind"})
     void shouldRejectForgedOrUntrustedJwtThroughTheRealFilterChain(String invalid) throws Exception {
         AuthTokens ordinary = registeredTokens();
         String token;
@@ -412,6 +412,7 @@ class IdentitySecurityIntegrationTests {
                     .notBefore(invalid.equals("future-nbf") ? NOW.plusSeconds(60) : NOW.minusSeconds(900))
                     .id(UUID.randomUUID().toString()).claim("roles", invalid.equals("bad-roles") ? "ADMIN"
                             : invalid.equals("unknown-role") ? List.of("ROLE_ADMIN") : List.of("USER"));
+            if (invalid.equals("token-kind")) claims.claim("token_kind", "service");
             if (!invalid.equals("missing-aud")) claims.audience(List.of(invalid.equals("audience") ? "wrong-api" : "commercecore-api"));
             if (!invalid.equals("missing-exp")) claims.expiresAt(invalid.equals("expired") ? NOW.minusSeconds(1) : NOW.plusSeconds(900));
             JwtEncoder signer = encoder;

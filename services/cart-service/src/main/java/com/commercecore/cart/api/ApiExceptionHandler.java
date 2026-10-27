@@ -3,6 +3,7 @@ package com.commercecore.cart.api;
 import com.commercecore.cart.application.CartNotFoundException;
 import com.commercecore.cart.application.InvalidCartInputException;
 import com.commercecore.cart.domain.CartItemNotFoundException;
+import com.commercecore.cart.domain.CartItemLimitExceededException;
 import com.commercecore.cart.domain.InvalidCartQuantityException;
 import com.commercecore.cart.domain.CartConsumptionConflictException;
 import org.springframework.http.HttpHeaders;
@@ -18,6 +19,13 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(CartItemLimitExceededException.class)
+    public ProblemDetail handleItemLimit(CartItemLimitExceededException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+        problem.setTitle("Cart item limit exceeded");
+        return problem;
+    }
 
     @ExceptionHandler(CartConsumptionConflictException.class)
     public ProblemDetail handleConsumptionConflict() {

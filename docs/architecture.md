@@ -2,7 +2,7 @@
 
 ## Current state and scope
 
-CommerceCore contains a Java 21 / Spring Boot 4.1.1 Maven reactor with Catalog,
+CommerceCore contains a Java 21 / Spring Boot 4.1.2 Maven reactor with Catalog,
 Inventory, Cart, Order, Payment, Checkout, Identity, and API Gateway services. Each business service owns PostgreSQL
 persistence and Flyway migrations, with real PostgreSQL Testcontainers tests.
 Checkout and Identity use explicit JDBC transactions; Catalog, Inventory, Cart,
@@ -26,7 +26,7 @@ demonstrating distributed-systems engineering. Accepted decisions are recorded i
 ### API Gateway
 
 `api-gateway` is the public Spring Cloud Gateway Server WebFlux edge. Its isolated
-Spring Cloud BOM is 2025.1.2 (Gateway 5.0.2), compatible with Boot 4.1.1. Static URL
+Spring Cloud BOM is 2025.1.2 (Gateway 5.0.2), compatible with Boot 4.1.2. Static URL
 routes expose Identity, Catalog, Cart, Checkout, Order, Payment GET and Inventory
 management; there is no catch-all or service discovery. Internal APIs are never
 routed. Stripe webhooks use direct signature-verified Payment ingress.

@@ -3,6 +3,16 @@ name: commercecore
 x-application: &application
   init: true
   mem_limit: 512m
+  read_only: true
+  tmpfs:
+    - /tmp:rw,nosuid,size=64m,mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options:
+      max-size: '10m'
+      max-file: '3'
   networks: [backend]
 
 x-build: &build

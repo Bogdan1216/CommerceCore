@@ -54,14 +54,15 @@ final class TestIdentity {
 
     private static String issue(String subject, String role, String defect) {
         Instant now = Instant.now();
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+        JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
                 .issuer(defect.equals("issuer") ? "http://wrong.test" : ISSUER)
                 .subject(subject).issuedAt(now.minusSeconds(600))
                 .notBefore(defect.equals("not-before") ? now.plusSeconds(60) : now.minusSeconds(600))
                 .expiresAt(defect.equals("expired") ? now.minusSeconds(1) : now.plusSeconds(600))
                 .audience(List.of(defect.equals("audience") ? "wrong-api" : "commercecore-api"))
                 .id(UUID.randomUUID().toString())
-                .claim("roles", defect.equals("roles") ? "ADMIN" : List.of(role)).build();
+                .claim("roles", defect.equals("roles") ? "ADMIN" : List.of(role));
+        if (defect.equals("token-kind")) claims.claim("token_kind", "service");
         NimbusJwtEncoder signer = defect.equals("key") || defect.equals("forged") ? encoder(key()) : ENCODER;
         JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).keyId("test-key").type("JWT").build();
         if (defect.equals("algorithm")) {
@@ -70,7 +71,7 @@ final class TestIdentity {
             signer = new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(symmetric)));
             header = JwsHeader.with(org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).keyId("test-key").type("JWT").build();
         }
-        return signer.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        return signer.encode(JwtEncoderParameters.from(header, claims.build())).getTokenValue();
     }
 
     private static NimbusJwtEncoder encoder(RSAKey key) {

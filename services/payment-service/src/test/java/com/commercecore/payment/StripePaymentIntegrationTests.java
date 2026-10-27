@@ -83,6 +83,22 @@ class StripePaymentIntegrationTests {
     private static final String SECRET = StripeTestEvents.newSecret();
     private static final String PATH = "/api/v1/payments/stripe/webhook";
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldBoundWebhookBytesBeforeSignatureParsingIncludingChunkedBodies(boolean chunked) throws Exception {
+        byte[] payload = new byte[1024 * 1024 + 1];
+        var publisher = chunked ? HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(payload))
+                : HttpRequest.BodyPublishers.ofByteArray(payload);
+        var request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + PATH))
+                .timeout(Duration.ofSeconds(20)).header("Content-Type", "application/json").POST(publisher).build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(413);
+            assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
+        }
+        assertThat(events.count()).isZero();
+    }
+
     @Container
     @ServiceConnection
     static final PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");

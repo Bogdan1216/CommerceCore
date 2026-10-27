@@ -9,6 +9,7 @@ import java.util.UUID;
 
 import com.commercecore.cart.domain.CartConsumptionConflictException;
 import com.commercecore.cart.domain.CartItemNotFoundException;
+import com.commercecore.cart.domain.CartItemLimitExceededException;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -19,6 +20,7 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "carts", schema = "cart")
 public class Cart {
+    private static final int MAX_ITEMS = 100;
 
     @Column(name = "owner_user_id", nullable = false, updatable = false)
     private UUID ownerUserId;
@@ -51,6 +53,9 @@ public class Cart {
         Objects.requireNonNull(productId, "productId must not be null");
         CartItem existing = items.stream().filter(item -> item.getProductId().equals(productId)).findFirst().orElse(null);
         if (existing == null) {
+            if (items.size() >= MAX_ITEMS) {
+                throw new CartItemLimitExceededException(MAX_ITEMS);
+            }
             Instant now = Instant.now();
             items.add(new CartItem(UUID.randomUUID(), this, productId, quantity, now, now));
         } else {

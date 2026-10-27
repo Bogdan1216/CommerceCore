@@ -711,8 +711,14 @@ class Suite:
             self.wait("completion before DB outage", lambda: self.public_state(pgflow) == "COMPLETED")
             self.wait("pending source event", lambda: bool(self.completion_event(pgflow)))
             self.compose("stop", "postgres")
-            status, _, raw, _ = request(self.gateway + "/api/v1/products", timeout=45)
-            require(status in [500, 503], "DB-dependent Catalog did not fail safely")
+            status, problem, raw, headers = request(self.gateway + "/api/v1/products", timeout=45)
+            print("INFO PostgreSQL outage Catalog response HTTP", status, flush=True)
+            # Gateway's response deadline can expire before Hikari's connection wait.
+            require(status in [500, 503, 504], "DB-dependent Catalog did not fail safely: HTTP " + str(status))
+            if status == 504:
+                require(isinstance(problem, dict) and problem.get("status") == 504 and any(name.lower() == "content-type" and
+                        value.startswith("application/problem+json") for name, value in headers.items()),
+                        "Gateway timeout did not use safe ProblemDetail")
             require(b"jdbc:" not in raw and b"SELECT " not in raw, "Database details exposed in error response")
             require(self.health("catalog-service") == 503, "Database outage not reflected in health")
             self.compose("up", "-d", "--wait", "--wait-timeout", "120", "postgres", timeout=150)
