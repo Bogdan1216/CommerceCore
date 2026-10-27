@@ -302,6 +302,11 @@ See [observability setup, metric semantics and trust limits](docs/observability.
 
 ## Continuous integration
 
+The explicit [system E2E/resilience gate](docs/system-testing.md) exercises an
+isolated real Compose stack, recovery and SMTP; it runs separately from Maven/PR
+verification. An optional Stripe sandbox journey is documented separately from
+the deterministic external-provider fixture.
+
 The `CI` workflow verifies PRs targeting `main`, pushes to `main`, and manual runs
 on Ubuntu with Temurin Java 21 and the Maven Wrapper. It checks diff whitespace
 and runs the complete `clean verify` reactor, including PostgreSQL/Testcontainers,
