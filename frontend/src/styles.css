@@ -523,6 +523,9 @@ fieldset {
     max-width: 280px;
     color: #59634e;
 }
+.auth-intro .eyebrow {
+    color: #59634e;
+}
 .auth-mark {
     display: block;
     font: italic 160px var(--font-display);

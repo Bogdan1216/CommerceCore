@@ -5,6 +5,7 @@ import { loadStripe } from '@stripe/stripe-js/pure';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { checkoutApi } from '../api/operations';
+import { ApiError } from '../api/client';
 import { money } from '../api/codec';
 import type { CheckoutInitiation } from '../api/types';
 import { cartStorageKey } from '../hooks/useCart';
@@ -22,13 +23,19 @@ function PaymentForm({ confirmed }: { confirmed: () => void }) {
   const stripe = useStripe();
   const elements = useElements();
   const [pending, setPending] = useState(false);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!stripe || !elements) return;
+    if (!stripe || !elements || !ready || pending) return;
     setPending(true);
     setError('');
     try {
+      const submission = await elements.submit();
+      if (submission.error) {
+        setError('Check the payment details before confirming.');
+        return;
+      }
       const result = await stripe.confirmPayment({
         elements,
         confirmParams: { return_url: `${window.location.origin}/checkout` },
@@ -49,9 +56,17 @@ function PaymentForm({ confirmed }: { confirmed: () => void }) {
   }
   return (
     <form onSubmit={submit}>
-      <PaymentElement />
+      <PaymentElement
+        onReady={() => setReady(true)}
+        onLoadError={() => {
+          setReady(false);
+          setError(
+            'Payment details could not load. Keep this checkout and retry payment setup with the same key.',
+          );
+        }}
+      />
       {error && <Notice error>{error}</Notice>}
-      <button className="button full" disabled={pending || !stripe || !elements}>
+      <button className="button full" disabled={pending || !ready || !stripe || !elements}>
         {pending ? 'Confirming…' : 'Confirm test payment'}
       </button>
       <p className="fine-print">
@@ -118,7 +133,11 @@ export function CheckoutPage() {
   const payment = useQuery({
     queryKey: ['payment', current?.paymentAttemptId],
     queryFn: () => checkoutApi.payment(current!.paymentAttemptId!),
-    enabled: !!current?.paymentAttemptId,
+    enabled:
+      !!current?.paymentAttemptId &&
+      !['FAILED', 'COMPENSATION_REQUIRED', 'PLANNED', 'INVENTORY_RESERVED'].includes(
+        current.status,
+      ),
     retry: false,
     refetchInterval: (query) =>
       !terminal.has(current?.status ?? '') &&
@@ -130,7 +149,11 @@ export function CheckoutPage() {
   const order = useQuery({
     queryKey: ['order', current?.orderId, current?.status],
     queryFn: () => checkoutApi.order(current!.orderId!),
-    enabled: !!current?.orderId,
+    enabled:
+      !!current?.orderId &&
+      !['FAILED', 'COMPENSATION_REQUIRED', 'PLANNED', 'INVENTORY_RESERVED'].includes(
+        current.status,
+      ),
     retry: false,
   });
 
@@ -153,6 +176,35 @@ export function CheckoutPage() {
       setAttempt(saved);
       setInitiation(result);
       setPollStarted(Date.now());
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.checkoutId) {
+        const saved = { ...chosen, checkoutId: failure.checkoutId };
+        sessionStorage.setItem(storageKey, JSON.stringify(saved));
+        setAttempt(saved);
+        setPollStarted(Date.now());
+      }
+      setError(failure);
+    } finally {
+      setPending(false);
+    }
+  }
+  async function restartFailed() {
+    setPending(true);
+    setError(undefined);
+    try {
+      const verified = await status.refetch({ throwOnError: true });
+      if (verified.data?.status !== 'FAILED' || verified.data.restartAllowed !== true) {
+        setError(
+          new Error(
+            'Checkout recovery is not confirmed. Keep this reference and check its status.',
+          ),
+        );
+        return;
+      }
+      sessionStorage.removeItem(storageKey);
+      setAttempt(null);
+      setInitiation(null);
+      setConfirmed(false);
     } catch (failure) {
       setError(failure);
     } finally {
@@ -183,13 +235,26 @@ export function CheckoutPage() {
               <p>
                 We’ll check your items, reserve stock and retrieve the exact test payment amount.
               </p>
-              <button className="button" disabled={pending || !stripePromise} onClick={initiate}>
+              <button
+                className="button"
+                disabled={pending || !stripePromise || !!attempt?.checkoutId}
+                onClick={initiate}
+              >
                 {pending
                   ? 'Preparing…'
                   : attempt
                     ? 'Resume with the same checkout key'
                     : 'Prepare checkout'}
               </button>
+              {attempt?.checkoutId && (
+                <button
+                  className="text-button"
+                  disabled={status.isFetching}
+                  onClick={() => void status.refetch()}
+                >
+                  Check existing checkout status
+                </button>
+              )}
             </>
           )}
           {!stripePromise && (
@@ -250,6 +315,21 @@ export function CheckoutPage() {
                   Confirmation submitted. Waiting for verified backend fulfillment; do not pay
                   again.
                 </Notice>
+              )}
+              {current.status === 'FAILED' && status.data?.restartAllowed === true && (
+                <>
+                  <Notice>
+                    Checkout stopped before payment initialization and reservations were released.
+                    Review your bag before preparing a new checkout.
+                  </Notice>
+                  <button
+                    className="text-button"
+                    disabled={pending || status.isFetching}
+                    onClick={restartFailed}
+                  >
+                    Review and start a new checkout
+                  </button>
+                </>
               )}
               {current.status === 'COMPLETED' && (
                 <Notice>

@@ -116,10 +116,53 @@ safe errors, category conflicts, inventory adjustment bounds and same-key checko
 recovery. They are **not** real PostgreSQL or Stripe E2E tests. `run smoke` checks
 the real dev-server/Gateway proxy without writes or secrets; start both first.
 
-Full authenticated browser E2E, a real ADMIN workflow and a browser Stripe sandbox
-purchase still require configured local credentials, representative real Catalog
-data, stock and a public test publishable key. Do not claim those flows are
-verified merely because component tests pass. The backend remains unchanged.
+Browser validation is separated into controlled UI tests, real local Gateway tests,
+and the optional real Stripe browser flow. See [the execution report](../docs/full-product-e2e.md)
+for actual results and prerequisites; simulated-provider success is never real Stripe evidence.
+
+```powershell
+npx.cmd playwright install chromium firefox webkit
+npm.cmd run typecheck:e2e
+npm.cmd run test:browser
+npm.cmd run test:browser -- --repeat-each=2
+# From the repository root: isolated backend, authorized test ADMIN, simulated provider.
+py -3 infrastructure/system-tests/browser.py
+```
+
+The isolated runner temporarily pauses/restores the normal Compose application,
+reuses the existing system-test setup and cleans only its run-owned fixtures. It
+requires built local application images, Docker, the documented ignored runtime
+configuration/Identity keys and installed frontend dependencies/browser binaries.
+Do not run it concurrently with the system harness; both share an exclusive lock.
+Controlled Chromium runs in CI without private credentials or Docker.
+
+`npm.cmd run test:browser:real` targets the normal Gateway by default. Real local
+ADMIN tests require process-only `E2E_ADMIN_EMAIL` / `E2E_ADMIN_PASSWORD`; never
+prefix those with `VITE_`. This mode can leave synthetic users/empty carts because
+public deletion APIs do not exist. Prefer the isolated runner for repeatable cleanup.
+Real-auth traces/screenshots/page snapshots are disabled; controlled failure
+artifacts and safe status reports stay under ignored `.local/full-product-e2e/`.
+
+The optional Stripe test is gated by `E2E_STRIPE_ENABLED=true`, a real public
+`VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...`, `E2E_PRODUCT_ID` for an operator-owned
+stocked product, matching backend sandbox configuration and a verified forwarding
+listener. Configure secrets locally, never in command arguments/reports. Do not
+run that gate against a live backend. From the repository root, the explicit
+`py -3 infrastructure/system-tests/browser.py --stripe --headed` mode reads the ignored local
+test settings, verifies the listener/SDK event version and strips server Stripe
+secrets from the frontend child environment. It creates only owned sandbox fixtures.
+
+The initial 2026-11-01 selector failure was investigated during release hardening.
+The installed Endive widget requires selecting Card, the visible payment frame,
+and the exact billing Country control; browser locale is explicitly English.
+The 2026-11-02 visible-browser sandbox purchase passed, including the real signed
+webhook, durable fulfillment, Mailpit delivery and duplicate-event assertions.
+Across the investigation, seven diagnostic Intents remain unconfirmed with zero
+received; four separate test purchases succeeded. The final SDK sequence passed
+two consecutive purchases using `--stripe --headed --repeat 2`, without retries. No live payment was used. Earlier headless
+confirmation did not complete; it was not rerun after correcting the documented
+`elements.submit()` pre-validation step. Use the verified `--stripe --headed` local workflow. hCaptcha traffic
+alone was not treated as proof of a visible human challenge.
 
 The [frontend security audit](../docs/frontend-security-audit.md) records scope,
 confirmed findings, remediations and remaining deployment requirements. The security
@@ -129,3 +172,18 @@ Logout clears the local session immediately; late login/refresh/private response
 cannot restore or populate a subsequent session. Non-authorizing Cart/Checkout
 references remain in sessionStorage for owner recovery, so shared-device privacy
 and browser storage access still require care.
+
+The [security revalidation](../docs/frontend-security-revalidation.md) documents the
+current source, bundle, environment, network, artifact and reachable-history review.
+
+## Checkout recovery
+
+The owner-scoped recovery reference contains only Cart/key/Checkout UUIDs, never
+Stripe client secrets. An owned 409 supplies the Checkout reference for status
+lookup. Terminal FAILED sessions are not POSTed repeatedly. Explicit recovery
+requires a fresh authenticated GET with `restartAllowed: true`; only that checkout
+reference is removed, and the next deliberate preparation generates a new key.
+Unknown outcomes and pending/failed payments retain their key for reconciliation.
+Order/Payment identifiers may be preallocated before their rows exist. Payment
+confirmation waits for Stripe Elements readiness and SDK pre-validation; loading failures keep
+the existing checkout. Do not clear all browser storage to recover a purchase.

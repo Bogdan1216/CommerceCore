@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { product } from '../api/catalog';
@@ -13,6 +13,12 @@ export function ProductDetail() {
   const { user } = useAuth();
   const { mutation } = useCart();
   const [quantity, setQuantity] = useState(1);
+  const submitted = useRef(false);
+  useEffect(() => {
+    submitted.current = false;
+    mutation.reset();
+    setQuantity(1);
+  }, [id, mutation.reset]);
   return (
     <>
       <div className="breadcrumb">
@@ -38,7 +44,11 @@ export function ProductDetail() {
                   max={2147483647}
                   step={1}
                   value={quantity}
-                  onChange={(event) => setQuantity(Number(event.target.value))}
+                  onChange={(event) => {
+                    submitted.current = false;
+                    mutation.reset();
+                    setQuantity(Number(event.target.value));
+                  }}
                 />
               </Field>
               {user ? (
@@ -46,13 +56,29 @@ export function ProductDetail() {
                   className="button full"
                   disabled={
                     mutation.isPending ||
+                    mutation.isSuccess ||
                     !Number.isInteger(quantity) ||
                     quantity < 1 ||
                     quantity > 2147483647
                   }
-                  onClick={() => mutation.mutate({ action: 'add', productId: id, quantity })}
+                  onClick={() => {
+                    if (submitted.current) return;
+                    submitted.current = true;
+                    mutation.mutate(
+                      { action: 'add', productId: id, quantity },
+                      {
+                        onError: () => {
+                          submitted.current = false;
+                        },
+                      },
+                    );
+                  }}
                 >
-                  {mutation.isPending ? 'Adding…' : 'Add to shopping bag'}
+                  {mutation.isPending
+                    ? 'Adding…'
+                    : mutation.isSuccess
+                      ? 'Added to bag'
+                      : 'Add to shopping bag'}
                 </button>
               ) : (
                 <Link className="button full" to="/account" state={{ from: `/products/${id}` }}>

@@ -182,9 +182,12 @@ do not replace readiness checks with sleeps.
 
 ## Stripe and trust limits
 
-Leave `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` empty for normal startup.
-Catalog, Identity and Cart do not require Stripe. Real PaymentIntent creation still
-requires sandbox credentials; missing settings fail on use. To opt in, configure
+For Catalog/Identity/Cart-only startup, `STRIPE_SECRET_KEY` and
+`STRIPE_WEBHOOK_SECRET` may remain empty. Full checkout requires configured
+Stripe test settings. Real PaymentIntent creation still
+requires sandbox credentials; missing API/webhook settings fail on use before a
+new PaymentAttempt is stored. The Checkout remains resumable with its original
+key; configuration failure is not evidence that payment failed. To opt in, configure
 test-mode credentials privately and recreate Payment so it receives the new values.
 Never configure live keys or commit secrets. Run the Stripe CLI listener on the
 host forwarding to `http://localhost:18086/api/v1/payments/stripe/webhook`, with the
@@ -201,7 +204,13 @@ outbound Internet access, so the bridge network is not marked internal-only.
 
 The separate manual `StripeSandboxE2E` harness also needs host port 18086 by default.
 Stop Compose before following [its instructions](stripe-sandbox-e2e.md), or choose
-a different Compose Payment host port. No sandbox purchase is automated here.
+a different Compose Payment host port. For the isolated browser purchase use
+`py -3 infrastructure/system-tests/browser.py --stripe --headed` from the repository root.
+It reads ignored test settings, coordinates the SDK-compatible CLI listener on
+28086, and restores the normal stack. Never run system/browser harnesses together.
+The normal host listener remains port 18086; changing ignored environment files
+requires recreating Payment (`docker compose up -d --no-deps --force-recreate payment-service`)
+and restarting Vite. Do not publish expanded Compose configuration or CLI secrets.
 
 CI validates Compose with `.env.example` and `config --quiet`, requiring no real
 secrets or key files. It retains the full Maven/Testcontainers gate. Building nine

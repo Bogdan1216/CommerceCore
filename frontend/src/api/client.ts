@@ -4,8 +4,10 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     public readonly code?: string,
+    options?: ErrorOptions,
+    public readonly checkoutId?: string,
   ) {
-    super(errorMessage(status, code));
+    super(errorMessage(status, code), options);
   }
 }
 
@@ -92,6 +94,7 @@ export async function request<T>(
   requireCurrentSession();
   if (!response.ok) {
     let code: string | undefined;
+    let checkoutId: string | undefined;
     try {
       const problem: unknown = await response.json();
       if (
@@ -101,15 +104,29 @@ export async function request<T>(
         typeof problem.code === 'string'
       )
         code = problem.code;
+      if (
+        response.status === 409 &&
+        code === 'CHECKOUT_CONFLICT' &&
+        problem &&
+        typeof problem === 'object' &&
+        'checkoutId' in problem &&
+        typeof problem.checkoutId === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(problem.checkoutId)
+      )
+        checkoutId = problem.checkoutId;
     } catch {
       /* An upstream failure need not have a JSON body. */
     }
-    throw new ApiError(response.status, code);
+    throw new ApiError(response.status, code, undefined, checkoutId);
   }
   if (response.status === 204) return undefined as T;
   const body = await response.text();
   requireCurrentSession();
-  return decodeJson(body) as T;
+  try {
+    return decodeJson(body) as T;
+  } catch (cause) {
+    throw new ApiError(502, undefined, { cause });
+  }
 }
 
 export const json = (method: string, body?: unknown): RequestInit => ({
