@@ -1,7 +1,7 @@
 package com.commercecore.catalog.application;
 
 public class ShoppingAssistantException extends RuntimeException {
-    public enum Reason { INVALID_INPUT, UNAVAILABLE, TIMEOUT, INVALID_OUTPUT, BUSY }
+    public enum Reason { INVALID_INPUT, UNAVAILABLE, CATALOG_UNAVAILABLE, STALE_CONTEXT, TIMEOUT, INVALID_OUTPUT, BUSY }
 
     private final Reason reason;
 

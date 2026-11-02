@@ -154,8 +154,9 @@ runtime proof. See [observability](docs/observability.md) and measured
 The optional [shopping assistant](docs/shopping-assistant.md) uses OpenAI to interpret
 RO/EN requests, then returns real Catalog facts with Java-enforced price limits.
 Its storefront panel supports bounded follow-ups and factual comparisons. It is
-disabled by default; real-provider and PostgreSQL execution for this change remain
-blocked by missing development credentials and an unavailable Docker engine.
+disabled by default. PostgreSQL and controlled-provider browser integration are
+verified; real-model conversational quality remains blocked by missing development
+credentials. No simulated-provider result is presented as real OpenAI evidence.
 
 - No shipping, tax, refunds, account order-history listing, general text-search API, variants or analytics.
 - Order cancellation is local; it does not coordinate Checkout, Stripe or Inventory.

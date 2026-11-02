@@ -135,6 +135,17 @@ class OpenAiShoppingInterpreterTests {
                 .interpret("mouse", ShoppingConversation.empty()));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"language\":\"en\",\"action\":\"SEARCH\",\"filters\":{\"terms\":[],\"exclusions\":[]},\"references\":[]}",
+            "{\"language\":\"en\",\"action\":\"EXECUTE_SQL\",\"filters\":{\"terms\":[],\"exclusions\":[],\"minPrice\":null,\"maxPrice\":null,\"currency\":null},\"references\":[]}",
+            "{\"language\":\"en\",\"action\":\"SEARCH\",\"filters\":{\"terms\":[],\"exclusions\":[],\"minPrice\":null,\"maxPrice\":null,\"currency\":null},\"references\":[]} {}"})
+    void shouldRejectMissingRequiredFieldsUnknownActionsAndTrailingDocuments(String invalid) {
+        response = completed(invalid);
+        assertReason(ShoppingAssistantException.Reason.INVALID_OUTPUT, () -> interpreter(Duration.ofSeconds(2))
+                .interpret("mouse", ShoppingConversation.empty()));
+    }
+
     @Test
     void shouldRejectConcurrencyAboveTwoWithoutQueuingAnotherProviderCall() throws Exception {
         var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();

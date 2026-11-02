@@ -30,7 +30,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     public ResponseEntity<ProblemDetail> handleShoppingAssistant(ShoppingAssistantException exception) {
         HttpStatus status = switch (exception.getReason()) {
             case INVALID_INPUT -> HttpStatus.BAD_REQUEST;
-            case UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case UNAVAILABLE, CATALOG_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case STALE_CONTEXT -> HttpStatus.CONFLICT;
             case TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
             case INVALID_OUTPUT -> HttpStatus.BAD_GATEWAY;
             case BUSY -> HttpStatus.TOO_MANY_REQUESTS;
@@ -38,7 +39,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status,
                 exception.getReason() == Reason.INVALID_INPUT
                         ? "Use a nonblank message up to 1000 characters and bounded shopping context; reset after eight turns."
-                        : "The shopping assistant is temporarily unavailable. You can continue browsing the catalog.");
+                        : exception.getReason() == Reason.STALE_CONTEXT
+                                ? "A previously displayed product no longer exists. Start a new product search."
+                                : "The shopping assistant is temporarily unavailable. You can continue browsing the catalog.");
         problem.setTitle("Shopping assistant request");
         problem.setProperty("code", "AI_" + exception.getReason().name());
         var response = ResponseEntity.status(status).cacheControl(CacheControl.noStore());

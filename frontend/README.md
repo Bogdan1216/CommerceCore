@@ -184,8 +184,11 @@ renders Catalog facts as text, links to existing product pages, and clears on re
 logout/account switch or refresh. It never mutates commercial state. Messages and
 bounded preferences are sent to OpenAI through Catalog, with the provider key kept
 exclusively on the backend. See [setup, contract, limits and demo](../docs/shopping-assistant.md).
-Real OpenAI and full-stack PostgreSQL verification remain blocked until credentials
-and Docker are available. Controlled UI fixtures do not prove those integrations.
+Real Gateway/Catalog/PostgreSQL browser coverage uses controlled Identity issuance
+and model interpretation; services still validate real signed JWTs. Real OpenAI
+evaluation remains blocked until credentials are available. Enter sends, Shift+Enter
+adds a line, and reset restores input focus. Empty refinements and comparisons retain
+the last recommendation list's ordinal references.
 
 ## Checkout recovery
 

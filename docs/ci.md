@@ -15,6 +15,13 @@ configured. Real-backend/system/browser and sandbox gates remain explicit local
 operations, documented in [system testing](system-testing.md) and
 [browser testing](full-product-e2e.md).
 
+The `verify` job additionally installs Node/Chromium and runs the explicit
+`ShoppingAssistantBrowserE2E` gate after the reactor. It starts run-owned Gateway
+and Vite processes and an isolated Catalog/PostgreSQL Testcontainer. Only Identity
+issuance and model interpretation are controlled fixtures; Gateway/Catalog JWT
+verification, ADMIN fixture creation and Catalog reads use real HTTP/service logic.
+No OpenAI key or paid call is required. See the [assistant guide](shopping-assistant.md).
+
 The job uses GitHub-hosted `ubuntu-24.04`, Temurin Java 21, and:
 
 ```shell
