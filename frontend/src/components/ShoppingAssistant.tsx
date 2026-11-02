@@ -24,8 +24,8 @@ export function ShoppingAssistant({ signedIn }: { signedIn: boolean }) {
 
   useEffect(() => () => pending.current?.abort(), []);
   useEffect(() => {
-    if (open) input.current?.focus();
-  }, [open]);
+    if (open && !finished) input.current?.focus();
+  }, [open, finished]);
   useEffect(() => {
     transcript.current?.scrollTo?.({ top: transcript.current.scrollHeight });
   }, [turns, busy]);
@@ -159,14 +159,17 @@ export function ShoppingAssistant({ signedIn }: { signedIn: boolean }) {
                     {!answer.comparison.sameCurrency
                       ? 'Different currencies; no price conversion.'
                       : answer.comparison.samePrice
-                        ? 'Both products have the same price.'
-                        : `${answer.products.find((product) => product.id === answer.comparison?.cheaperProductId)?.name ?? 'One product'} has the lower current price.`}
+                        ? 'These products have the same price.'
+                        : answer.comparison.cheaperProductId
+                          ? `${answer.products.find((product) => product.id === answer.comparison?.cheaperProductId)?.name} has the lower current price.`
+                          : 'Several products share the lowest current price.'}
                   </p>
                 )}
                 {answer.products.map((product, position) => (
                   <article className="assistant-product" key={product.id}>
                     <span className="eyebrow">
-                      {position + 1} / {product.categoryName}
+                      {answer.context.productIds.indexOf(product.id) + 1 || position + 1} /{' '}
+                      {product.categoryName}
                     </span>
                     <Link to={`/products/${product.id}`}>{product.name}</Link>
                     <span>
@@ -198,7 +201,15 @@ export function ShoppingAssistant({ signedIn }: { signedIn: boolean }) {
                 rows={2}
                 disabled={finished}
                 onChange={(event) => setMessage(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                aria-describedby="assistant-input-help"
               />
+              <small id="assistant-input-help">Enter to send · Shift+Enter for a new line.</small>
               <div className="assistant-actions">
                 <button className="button secondary" type="button" onClick={reset}>
                   Reset conversation

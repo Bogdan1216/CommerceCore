@@ -135,6 +135,10 @@ ADMIN product mutation. See the [assistant contract](shopping-assistant.md#contr
 for its bounded context, product projections, safe AI errors and setup. Gateway
 limits this operation to 12 POSTs/minute/connection IP. Empty results are 200;
 provider unavailability is explicit and never masquerades as an AI result.
+Follow-ups retain constraints and the last displayed recommendation IDs. Two or
+three products can be compared. Deleted references return `AI_STALE_CONTEXT` (409),
+while a fresh search remains usable. `AI_CATALOG_UNAVAILABLE` distinguishes Catalog
+failure from provider unavailability (both 503). Reset clears all preferences.
 
 `CategoryInput = {name: string, slug: string}`: nonblank; HTTP limits 120 and 140
 characters respectively. Slug is unique and preserved exactly.

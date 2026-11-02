@@ -44,6 +44,43 @@ beforeEach(() => {
   ask.mockReset();
   ask.mockResolvedValue(reply);
 });
+
+it('submits with Enter while Shift+Enter preserves multiline input', async () => {
+  mount();
+  await open();
+  await userEvent.type(screen.getByLabelText('Your shopping question'), 'Mouse');
+  await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+  expect(ask).not.toHaveBeenCalled();
+  await userEvent.keyboard('{Enter}');
+  await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+});
+
+it('restores input focus after resetting an exhausted conversation', async () => {
+  ask.mockResolvedValue({ ...reply, context: { ...reply.context, turns: 8 } });
+  mount();
+  await open();
+  await send();
+  await screen.findByText('Current catalog matches.');
+  await userEvent.click(screen.getByRole('button', { name: 'Reset conversation' }));
+  expect(screen.getByLabelText('Your shopping question')).toHaveFocus();
+});
+
+it('describes a three-product equal-price comparison without calling it a pair', async () => {
+  ask.mockResolvedValue({
+    ...reply,
+    status: 'COMPARISON',
+    products: [
+      reply.products[0]!,
+      { ...reply.products[0]!, id: 'product-2' },
+      { ...reply.products[0]!, id: 'product-3' },
+    ],
+    comparison: { sameCurrency: true, cheaperProductId: null, samePrice: true },
+  });
+  mount();
+  await open();
+  await send();
+  expect(await screen.findByText('These products have the same price.')).toBeInTheDocument();
+});
 function mount(signedIn = true) {
   return render(
     <MemoryRouter>

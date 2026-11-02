@@ -20,6 +20,8 @@ The [model reference](https://developers.openai.com/api/docs/models/gpt-6-luna)
 documents Structured Outputs support. Changing the model requires verifying that
 it supports this exact request contract; no automatic model fallback is attempted.
 No SDK or other dependency was added: Java 21 HTTP and the existing Jackson are used.
+`CATALOG_AI_TIMEOUT` defaults to `PT12S`; values must be positive and at most
+`PT20S`. The limit covers headers and the complete body, not just connection setup.
 
 Sign in through the ordinary customer account flow. No ADMIN role is required.
 Gateway and Catalog both require a valid customer JWT for this feature.
@@ -48,7 +50,8 @@ nullable decimal `minPrice`/`maxPrice` and nullable uppercase `currency`.
 The browser preserves money through the existing lossless JSON codec.
 
 Errors use ProblemDetail: `AI_INVALID_INPUT` 400, `AI_BUSY` 429 with Retry-After,
-`AI_UNAVAILABLE` 503, `AI_TIMEOUT` 504, `AI_INVALID_OUTPUT` 502.
+`AI_UNAVAILABLE` / `AI_CATALOG_UNAVAILABLE` 503, `AI_TIMEOUT` 504,
+`AI_INVALID_OUTPUT` 502, `AI_STALE_CONTEXT` 409.
 Gateway can return `REQUEST_RATE_LIMITED` 429. Authentication errors keep the
 existing 401/403 contract. Error details never include provider bodies or prompts.
 
@@ -64,9 +67,25 @@ Java validates the structured intent and queries Catalog with escaped LIKE
 predicates and fixed ordering (currency, price, UUID ascending). It enforces
 currency and BigDecimal price bounds in the query and checks returned budgets again.
 A separate deterministic guard recognizes common explicit RO/EN maximum-budget
-phrases, overriding an inconsistent model ceiling. New ceilings replace previous
-ceilings. There is no FX conversion. A budget without currency asks for clarification.
+phrases, overriding an inconsistent model ceiling. The last explicit ceiling in a
+message replaces previous ceilings. `$` and `€` mean USD and EUR respectively;
+other currencies need explicit three-letter codes. There is no FX conversion.
+A budget without currency asks for clarification.
 Only four matching products are retrieved; no entire catalog is sent to the model.
+
+Ordinary follow-ups retain keyword groups, exclusions, currency and price bounds
+even if model output omits them. A model can tighten a monetary constraint but
+cannot silently widen it. A supported explicit maximum-budget phrase can raise or
+lower the ceiling. `NEW_SEARCH` replaces product keywords/exclusions for a changed
+goal or conflicting preference while retaining monetary constraints. Reset removes
+all monetary bounds; it is also the supported way to change an established currency
+without a new explicit ceiling or lower an established minimum. Ambiguous grouped
+numbers and arbitrary paraphrases are not independently parsed by the ceiling guard.
+The panel displays the interpreted budget so the customer can inspect it.
+
+The allowlisted `ASK_PREFERENCES` intent asks a concise preference/budget question;
+`CLARIFY` redirects broad or off-topic requests to product discovery. Neither allows
+model-generated factual replies. A sufficiently specific request searches immediately.
 
 The model must retain preferences for follow-ups; its actual natural-language
 interpretation still needs real-provider verification. Keyword synonyms improve
@@ -81,13 +100,23 @@ below the cheapest displayed price, preserving other filters. “Compare the fir
 two” resolves displayed positions to IDs and re-fetches current facts. Comparisons
 show current records even if a previous budget no longer matches; they are not new
 recommendations. Different currencies are explicitly incomparable.
-Unknown/deleted context IDs are rejected; reset and search again.
+Two or three products can be compared; lowest-price ties are explicit. Comparisons,
+details and empty refinements preserve the last recommendation list's ordinal IDs.
+Unknown/deleted references return `AI_STALE_CONTEXT`; a fresh search is allowed even
+when an earlier product was deleted. Historical cards describe their response-time
+snapshot; follow-up comparisons/details re-fetch current facts, without live polling.
 
 State is the browser component's memory only: no chat table, storage, cookie,
 shared server conversation or long transcript replay. It survives storefront route
 changes while the layout is mounted; refresh, reset, logout/account switch or
 leaving that layout clears it. Reset/unmount aborts outstanding requests and ignores
 late replies. Context is untrusted and grants no access to private data.
+Closing/reopening keeps the conversation while the storefront layout remains mounted.
+Backend restart retains no server conversation: valid client-carried preferences are
+revalidated on the next request. Expired authentication follows normal session clearing.
+Enter sends, Shift+Enter inserts a newline, and resetting an exhausted conversation
+restores focus to its now-enabled input. Submissions are serialized without a global
+chat state manager.
 
 ## Bounds and failures
 
@@ -108,6 +137,12 @@ limits and deployment ingress policy before public use. Direct Catalog access mu
 remain internal. Client resets do not reset Gateway budgets. The provider knows the
 server API credential but never receives the customer's JWT.
 
+Existing HTTP metrics and the Gateway rejection counter are reused. Catalog also
+records `commercecore.catalog.assistant.duration` and
+`commercecore.catalog.assistant.outcomes` with fixed, bounded outcome labels.
+Provider failures, Catalog failures, empty results, stale context, validation and
+busy responses remain distinguishable; no prompts, IDs or credentials become labels.
+
 ## Verification and demonstration
 
 Focused backend tests:
@@ -125,20 +160,44 @@ Flyway, with only external interpretation controlled; it must fail rather than s
 if Docker is absent. Frontend Vitest and controlled Playwright scenarios test UI
 contracts; mocked API responses are not full-stack proof.
 
-At implementation time, **real-provider verification is BLOCKED** (no configured
-development key), and **PostgreSQL/full-stack execution is BLOCKED** (Docker engine
-unavailable). Successful controlled tests must not be described as successful live AI.
+The final polish verification uses real PostgreSQL/Flyway and a real Gateway/Catalog
+browser journey at 375/768/1440px. Its Identity issuance and external model interpretation
+are explicitly controlled fixtures; both services perform normal JWT verification.
+The run seeds isolated products through the real ADMIN APIs and stops only its own
+processes/Testcontainer. It requires port 8087 to be free and never stops an existing stack.
+
+```powershell
+# Frontend dependencies and Chromium must be installed first.
+.\mvnw.cmd -pl services/catalog-service -Dtest=ShoppingAssistantBrowserE2E test
+```
+
+CI runs this explicit browser gate after the normal reactor build. The small
+`src/test/resources/ai/shopping-evaluation.json` dataset covers a university request,
+preference/budget refinement, comparisons, missing specifications, goal replacement,
+English discovery, no matches, currency ambiguity and an injection challenge.
+Objective criteria are eligibility, real identities/prices, bounded calls and context
+continuity. Human/model review must separately assess intent understanding, relevance,
+usefulness and natural communication; no subjective quality percentage is claimed.
+
+**Real-provider verification remains BLOCKED**: no configured development key.
+Successful controlled tests prove deterministic application behavior, not OpenAI's
+actual RO/EN interpretation quality, account access or paid-model latency.
 
 For a real demo after those prerequisites are available:
 
-1. Seed genuine Catalog accessories using the existing ADMIN workflow; do not invent results.
-2. Sign in as a customer, open the storefront assistant.
-3. Ask “Caut un mouse wireless sub 150 RON”.
-4. Refine “Dar sub 100 RON?” and observe current prices within the new bound.
-5. If at least two match, ask “Compară primele două”; show authoritative prices.
-6. Open a real product link, then ask about a specification absent from its description.
-7. Explain the strict intent schema, Java price enforcement, current DB projections,
-   session reset and bounded provider call. Acknowledge unknown information.
+1. **Minute 1:** use the normal [startup commands](local-runtime.md), seed real
+   accessories through the existing ADMIN workflow, sign in as a customer and open
+   the assistant. Explain that it helps narrow actual Catalog choices.
+2. **Minute 2:** ask “Am nevoie de ceva pentru facultate”, then clarify “Un mouse
+   pentru programare”. With configured real AI, inspect whether the questions are useful.
+3. **Minute 3:** say “Fără fir, maxim 150 lei”, then refine “Maxim 100 RON”. Inspect
+   the displayed budget and actual product IDs/prices. Do not invent matches if none exist.
+4. **Minute 4:** compare the first two if available, ask about undocumented Bluetooth,
+   and open a real product link. Show uncertainty and current Catalog facts.
+5. **Minute 5:** explain `OpenAiShoppingInterpreter.interpret`,
+   `ShoppingAssistantService.respond`, `ProductDiscoveryRepository.search/resolve`,
+   and `frontend/src/components/ShoppingAssistant.tsx`: structured interpretation,
+   deterministic constraints, fresh projections, isolated context, limits and failures.
 
 Do not run the demo with an unrestricted provider key or expose real conversations
 in screenshots/logs. There are no AI cart, order, payment or Inventory operations.

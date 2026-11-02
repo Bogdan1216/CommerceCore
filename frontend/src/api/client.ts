@@ -13,6 +13,10 @@ export class ApiError extends Error {
 
 function errorMessage(status: number, code?: string): string {
   const messages: Record<string, string> = {
+    AI_CATALOG_UNAVAILABLE:
+      'Catalog data is temporarily unavailable. Your conversation is preserved; try later.',
+    AI_STALE_CONTEXT:
+      'A previously displayed product no longer exists. Ask for new products to continue.',
     AI_UNAVAILABLE:
       'The shopping assistant is unavailable. You can continue browsing the collection.',
     AI_TIMEOUT:
