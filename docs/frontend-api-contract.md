@@ -189,16 +189,28 @@ sensitive: no logs, analytics, screenshots, URLs or durable client persistence.
 `stripePaymentIntentId` identifies the exact provider intent, not the application
 payment UUID.
 
-The React step will use Stripe.js and a publishable **test** key to confirm this
+The React checkout uses Stripe.js and a publishable **test** key to confirm this
 exact PaymentIntent with its client secret. No secret API key or webhook secret
-belongs in browser configuration. No browser Stripe integration exists yet.
+belongs in browser configuration.
 Provider confirmation/redirect is not proof that CommerceCore fulfillment finished.
 Only verified provider events drive backend payment success, inventory commit,
 order paid state and Cart consumption. Never synthesize a webhook or mark an
 order paid from the browser.
 
-`Checkout = {checkoutId: UUID, cartId: UUID, orderId: UUID | null, paymentAttemptId: UUID | null, amount: decimal | null, currency: string | null, status: CheckoutStatus, createdAt: Instant, updatedAt: Instant}`.
+`Checkout = {checkoutId: UUID, cartId: UUID, orderId: UUID | null, paymentAttemptId: UUID | null, amount: decimal | null, currency: string | null, status: CheckoutStatus, createdAt: Instant, updatedAt: Instant, restartAllowed: boolean}`.
 Unplanned/failed-before-plan sessions can lack commercial identities/amounts.
+Order/Payment UUIDs are allocated during planning, before downstream creation;
+their presence alone does not prove a downstream row or Stripe Intent exists.
+
+An initiation `409 CHECKOUT_CONFLICT` includes `checkoutId` only after the recorded
+customer and Cart match the request. Ownership/Cart mismatch conflicts expose no
+reference. Retain the same key and retrieve that owned Checkout instead of
+repeating a terminal POST. GET `restartAllowed` is true only for `FAILED`, reached
+before Order/Payment initialization after rejection or completed reservation
+compensation. The UI rechecks GET on explicit recovery, then removes only this
+owner's checkout reference. A new key is generated only on the next deliberate
+preparation of the current bag. No replacement is allowed for uncertain status,
+failed PaymentAttempt, pending payment, compensation or fulfillment recovery.
 
 | CheckoutStatus | UI meaning |
 | --- | --- |

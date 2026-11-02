@@ -14,7 +14,10 @@
     "preview": "vite preview --host 127.0.0.1",
     "format:check": "prettier --check .",
     "smoke": "node scripts/smoke.mjs",
-    "test:security": "vitest run src/test/security.test.tsx src/test/auth.test.tsx src/test/client.test.ts src/test/checkout.test.tsx && node scripts/security-check.mjs"
+    "test:security": "vitest run src/test/security.test.tsx src/test/auth.test.tsx src/test/client.test.ts src/test/checkout.test.tsx && node scripts/security-check.mjs",
+    "test:browser": "playwright test",
+    "test:browser:real": "playwright test -c playwright.real.config.ts",
+    "typecheck:e2e": "tsc -p e2e/tsconfig.json --noEmit"
   },
   "dependencies": {
     "@stripe/react-stripe-js": "^7.0.1",
@@ -26,10 +29,12 @@
     "react-router-dom": "^7.18.4"
   },
   "devDependencies": {
+    "@playwright/test": "1.64.1",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.8",
+    "@types/node": "24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",

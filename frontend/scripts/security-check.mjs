@@ -47,6 +47,10 @@ async function files(directory) {
     return paths;
 }
 try {
+    const { resolveConfig } = await import('vite');
+    const configuration = await resolveConfig({ root: frontend, logLevel: 'silent' }, 'serve');
+    if (configuration.server.forwardConsole.enabled)
+        throw new Error('Browser diagnostics must not be forwarded to the development terminal.');
     const output = join(temporary, 'valid');
     if (build(environment, output).status !== 0)
         throw new Error(
@@ -89,7 +93,7 @@ try {
             throw new Error('Rejected configuration value was printed by the build.');
     }
     console.log(
-        `PASS: ${artifacts.length} production artifacts exclude synthetic server secrets; public-key control present; no source maps; 4 unsafe configurations rejected without value disclosure.`,
+        `PASS: ${artifacts.length} production artifacts exclude synthetic server secrets; public-key control present; no source maps; 4 unsafe configurations rejected without value disclosure; browser diagnostic forwarding disabled.`,
     );
 } finally {
     if (

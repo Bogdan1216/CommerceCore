@@ -23,7 +23,11 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(CheckoutConflictException.class)
     public ProblemDetail conflict(CheckoutConflictException exception) {
-        return problem(HttpStatus.CONFLICT, "CHECKOUT_CONFLICT", "Checkout conflict", exception.getMessage());
+        ProblemDetail problem = problem(HttpStatus.CONFLICT, "CHECKOUT_CONFLICT", "Checkout conflict", exception.getMessage());
+        if (exception.getCheckoutId() != null) {
+            problem.setProperty("checkoutId", exception.getCheckoutId());
+        }
+        return problem;
     }
 
     @ExceptionHandler(CheckoutUnavailableException.class)

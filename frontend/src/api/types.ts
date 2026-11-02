@@ -65,6 +65,7 @@ export type CheckoutStatus =
   | 'COMPENSATION_REQUIRED'
   | 'FULFILLMENT_REQUIRED';
 export interface Checkout {
+  restartAllowed?: boolean;
   checkoutId: string;
   cartId: string;
   orderId: string | null;

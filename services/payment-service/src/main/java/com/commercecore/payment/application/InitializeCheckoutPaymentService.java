@@ -9,6 +9,7 @@ import com.commercecore.payment.application.stripe.CreateStripePaymentIntentServ
 import com.commercecore.payment.application.stripe.StripePaymentIntentResult;
 import com.commercecore.payment.domain.PaymentStatus;
 import com.commercecore.payment.infrastructure.persistence.PaymentAttempt;
+import com.commercecore.payment.infrastructure.stripe.StripeSettings;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,16 +26,22 @@ public class InitializeCheckoutPaymentService {
     private final EnsurePaymentAttemptService attempts;
     private final CreateStripePaymentIntentService intents;
     private final GetPaymentAttemptService reader;
+    private final StripeSettings settings;
 
     public InitializeCheckoutPaymentService(EnsurePaymentAttemptService attempts,
-            CreateStripePaymentIntentService intents, GetPaymentAttemptService reader) {
+            CreateStripePaymentIntentService intents, GetPaymentAttemptService reader, StripeSettings settings) {
         this.attempts = attempts;
         this.intents = intents;
         this.reader = reader;
+        this.settings = settings;
     }
 
     @Transactional(propagation = Propagation.NEVER)
     public Result initialize(UUID customerId, UUID paymentId, UUID checkoutId, UUID orderId, BigDecimal amount, String currency) {
+        EnsurePaymentAttemptService.requireCheckoutIdentity(customerId, paymentId, checkoutId);
+        // Reject predictable configuration failures before creating a durable payment attempt.
+        settings.requireSecretKey();
+        settings.requireWebhookSecret();
         PaymentAttempt attempt = attempts.ensure(customerId, paymentId, checkoutId, orderId, amount, currency);
         // Stripe may prune idempotency keys after 24 hours; an unlinked outcome is then ambiguous.
         if (attempt.getStripePaymentIntentId() == null

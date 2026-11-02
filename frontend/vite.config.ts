@@ -24,11 +24,17 @@ export default defineConfig(({ mode }) => {
       host: '127.0.0.1',
       port: 5173,
       strictPort: true,
+      forwardConsole: false,
       proxy: { '^/api/v1(?:/|\\?|$)': { target: 'http://127.0.0.1:8087', changeOrigin: false } },
       fs: {
         deny: ['**/.env', '**/.env.*', '**/.git/**', '**/.local/**', '**/*.{pem,key,p12,pfx}'],
       },
     },
-    test: { environment: 'jsdom', setupFiles: ['./src/test/setup.ts'], restoreMocks: true },
+    test: {
+      include: ['src/test/**/*.test.{ts,tsx}'],
+      environment: 'jsdom',
+      setupFiles: ['./src/test/setup.ts'],
+      restoreMocks: true,
+    },
   };
 });

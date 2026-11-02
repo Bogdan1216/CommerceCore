@@ -10,7 +10,10 @@ The backend is feature-complete for the first frontend journey: register/login,
 browse Catalog, manage an owned Cart, initialize checkout using authoritative
 backend prices, confirm a Stripe test payment, and read owned purchase state.
 An original React/TypeScript frontend now implements customer and administrative
-screens against that contract. Full authenticated browser E2E remains to be verified.
+screens against that contract. [Browser validation](docs/full-product-e2e.md) covers
+customer/admin flows with the real local backend, a simulated-provider resilience
+journey and a verified real Stripe sandbox purchase in a visible browser.
+Headless Stripe confirmation was not rerun after the SDK lifecycle correction.
 This is a locally verified backend, not a public production deployment.
 
 The backend public API is frozen for frontend implementation, subject only to bug fixes or explicitly reviewed contract changes.
@@ -105,9 +108,9 @@ regressions remain disclosed; local success is not a production capacity guarant
 
 ## Next milestones
 
-1. Verify the new [React/TypeScript frontend](frontend/README.md) against real ADMIN
-   and Stripe sandbox browser workflows; review deployment-specific browser security.
-2. Verify the full product through browser/customer E2E flows.
+1. Review deployment-specific browser security and normal operator ADMIN setup;
+   local isolated ADMIN and successful Visa sandbox journeys are now verified.
+2. Extend provider-specific verification for decline/3DS requirements when needed.
 3. Complete deployment-specific public-release hardening: TLS/ingress, abuse
    controls, key/secret rotation, retention/backups and email delivery operations.
 
