@@ -70,6 +70,7 @@ public class RequestBodyLimitWebFilter implements WebFilter {
         response.getHeaders().set("Content-Type", "application/problem+json");
         response.getHeaders().set("Cache-Control", "no-store");
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setProperty("code", code == 413 ? "REQUEST_TOO_LARGE" : "REQUEST_TIMEOUT");
         return response.writeWith(Mono.just(response.bufferFactory().wrap(json.writeValueAsBytes(problem))));
     }
 }

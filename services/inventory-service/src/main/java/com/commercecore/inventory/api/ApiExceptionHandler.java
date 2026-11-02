@@ -109,4 +109,23 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setProperty("code", "INVALID_RESERVATION_STATE");
         return problem;
     }
+
+    @Override
+    protected ResponseEntity<Object> createResponseEntity(Object body, HttpHeaders headers,
+            HttpStatusCode status, WebRequest request) {
+        if (body instanceof ProblemDetail problem
+                && (problem.getProperties() == null || !problem.getProperties().containsKey("code"))) {
+            String code = switch (status.value()) {
+                case 400 -> "INVALID_REQUEST";
+                case 404 -> "RESOURCE_NOT_FOUND";
+                case 405 -> "METHOD_NOT_ALLOWED";
+                case 406 -> "NOT_ACCEPTABLE";
+                case 413 -> "REQUEST_TOO_LARGE";
+                case 415 -> "UNSUPPORTED_MEDIA_TYPE";
+                default -> "HTTP_" + status.value();
+            };
+            problem.setProperty("code", code);
+        }
+        return super.createResponseEntity(body, headers, status, request);
+    }
 }

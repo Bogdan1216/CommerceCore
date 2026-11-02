@@ -335,6 +335,7 @@ class InventoryReservationIntegrationTests {
             case "Invalid stock reservation" -> "INVALID_STOCK_RESERVATION";
             case "Reservation not found" -> "RESERVATION_NOT_FOUND";
             case "Invalid inventory input" -> "INVALID_INVENTORY_INPUT";
+            case "Bad Request" -> "INVALID_REQUEST";
             default -> null;
         };
         if (code != null) {

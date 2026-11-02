@@ -44,6 +44,15 @@ public class InitiateCheckoutService {
             throw new InvalidCheckoutInputException("Authenticated customer, Cart ID and a valid Idempotency-Key are required");
         }
         CheckoutSession session = store.createOrLoad(key, cartId, customerId);
+        try {
+            return resume(session, cartId, bearerToken);
+        } catch (CheckoutConflictException exception) {
+            // Ownership and cart binding were verified before exposing this reference.
+            throw exception.forCheckout(session.id());
+        }
+    }
+
+    private Result resume(CheckoutSession session, UUID cartId, String bearerToken) {
         boolean replay = session.status() == CheckoutStatus.PAYMENT_PENDING;
         if (session.status() == CheckoutStatus.CREATED) {
             try {

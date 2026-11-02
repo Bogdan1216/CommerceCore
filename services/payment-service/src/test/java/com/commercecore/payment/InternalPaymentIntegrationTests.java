@@ -19,6 +19,8 @@ import com.commercecore.payment.application.stripe.StripeIntentRequest;
 import com.commercecore.payment.application.stripe.StripePaymentGateway;
 import com.commercecore.payment.domain.PaymentStatus;
 import com.commercecore.payment.infrastructure.persistence.PaymentAttempt;
+import com.commercecore.payment.infrastructure.stripe.StripeSettings;
+import com.commercecore.payment.infrastructure.stripe.StripeConfigurationException;
 import com.commercecore.payment.infrastructure.persistence.PaymentAttemptRepository;
 import com.commercecore.payment.infrastructure.persistence.StripeWebhookEventRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -59,6 +61,9 @@ class InternalPaymentIntegrationTests {
     @MockitoBean
     private StripePaymentGateway gateway;
 
+    @MockitoBean
+    private StripeSettings settings;
+
     private final int port;
     private final PaymentAttemptRepository attempts;
     private final StripeWebhookEventRepository events;
@@ -80,6 +85,8 @@ class InternalPaymentIntegrationTests {
 
     @BeforeEach
     void setup() {
+        when(settings.requireSecretKey()).thenReturn("test-only-configured");
+        when(settings.requireWebhookSecret()).thenReturn("test-only-configured");
         events.deleteAllInBatch();
         attempts.deleteAllInBatch();
         paymentId = UUID.randomUUID();
@@ -101,6 +108,20 @@ class InternalPaymentIntegrationTests {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             return providerIntents.get(invocation.getArgument(0, String.class));
         });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"api", "webhook"})
+    void shouldRejectMissingConfigurationBeforeCreatingPaymentAttempt(String missing) throws Exception {
+        if (missing.equals("api")) {
+            when(settings.requireSecretKey()).thenThrow(new StripeConfigurationException("API key absent"));
+        } else {
+            when(settings.requireWebhookSecret()).thenThrow(new StripeConfigurationException("Webhook secret absent"));
+        }
+        HttpResponse<String> response = put(body(checkoutId, orderId, "12.34", "RON"));
+        assertThat(response.statusCode()).isEqualTo(503);
+        assertThat(attempts.count()).isZero();
+        verify(gateway, never()).create(any());
     }
 
     @Test

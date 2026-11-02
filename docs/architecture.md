@@ -3,10 +3,11 @@
 ## Current state and scope
 
 CommerceCore contains a Java 21 / Spring Boot 4.1.2 Maven reactor with Catalog,
-Inventory, Cart, Order, Payment, Checkout, Identity, and API Gateway services. Each business service owns PostgreSQL
+Inventory, Cart, Order, Payment, Checkout, Identity, Notification, and API Gateway
+services. Each of the eight business services owns PostgreSQL
 persistence and Flyway migrations, with real PostgreSQL Testcontainers tests.
-Checkout and Identity use explicit JDBC transactions; Catalog, Inventory, Cart,
-Order and Payment use JPA. Gateway has no database.
+Checkout, Identity and Notification use explicit JDBC transactions; Catalog,
+Inventory, Cart, Order and Payment use JPA. Gateway has no database.
 Root Compose now provisions the current backend locally; frontend and production
 deployment remain future work. The sections
 below distinguish implemented capabilities from planned architecture and constraints.
@@ -19,9 +20,13 @@ demonstrating distributed-systems engineering. Accepted decisions are recorded i
 [ADR 0005](decisions/0005-stripe-idempotency-and-webhooks.md), and
 [ADR 0006](decisions/0006-checkout-initiation.md), and
 [ADR 0007](decisions/0007-reliable-payment-success-fulfillment.md), and
-[ADR 0008](decisions/0008-identity-jwt-and-refresh-security.md).
+[ADR 0008](decisions/0008-identity-jwt-and-refresh-security.md),
+[ADR 0009](decisions/0009-versioned-catalog-and-service-error-contracts.md),
+[ADR 0010](decisions/0010-gateway-jwt-and-customer-ownership.md),
+[ADR 0011](decisions/0011-internal-service-oauth2.md), and
+[ADR 0012](decisions/0012-reliable-order-confirmations.md).
 
-## Planned components
+## Implemented components
 
 ### API Gateway
 
@@ -172,8 +177,8 @@ product name or price must not change when Catalog changes later.
 
 `services/order-service` implements an internal transactional create-order use
 case, aggregate retrieval, and cancellation. There is deliberately no public
-POST `/api/v1/orders` route: future trusted checkout orchestration must retrieve
-authoritative backend Catalog data before invoking `CreateOrderService`.
+POST `/api/v1/orders` route: Checkout retrieves authoritative backend Catalog data
+before invoking the authenticated internal Order creation contract.
 Frontend-submitted prices are not an authoritative creation contract. Order itself
 makes no calls to Catalog, Cart, Inventory or Payment; Checkout orchestrates through
 its internal contracts.
@@ -251,8 +256,8 @@ id, orderId, amount, currency, status, createdAt, and updatedAt. Missing attempt
 return 404 ProblemDetail; malformed identifiers return 400. Local advice also
 maps invalid input to 400 and invalid transitions to 409. Direct creation and manual
 terminal-state endpoints are absent, so frontend amounts are not a payment
-creation contract. A future trusted caller must obtain authoritative Order data;
-the internal Java contract itself is not an authorization mechanism.
+creation contract. Checkout supplies its durable authoritative commercial snapshot
+through the authenticated internal contract; a Java type alone is not authorization.
 
 Stripe PaymentIntent creation is an internal capability backed by the official
 Java SDK 34.0.0 and one StripePaymentGateway boundary. It accepts only a local
@@ -261,8 +266,9 @@ payment UUID and uses persisted amount/currency/order identity. A deterministic
 API credentials are per-client, retries are not automatic, and no remote call
 holds a database transaction. A separate transactional attachment step locks and
 reconciles the attempt; an already-linked intent is retrieved rather than replaced.
-The internal result includes the client secret, but diagnostic strings redact it
-and no secret is persisted or logged. Configuration comes from STRIPE_SECRET_KEY
+The internal result includes the client secret; Checkout forwards it only in the
+owned initiation response with no-store caching. Status reads omit it, diagnostic
+strings redact it, and no secret is persisted or logged. Configuration comes from STRIPE_SECRET_KEY
 and STRIPE_WEBHOOK_SECRET and is required only when functionality is invoked.
 
 Minor-unit conversion uses exact BigDecimal/integer operations: ordinary charge
@@ -380,20 +386,21 @@ Identity contact API and sends plain-text SMTP mail. Notification failures never
 change Checkout/Order state. There is no public Notification Gateway route.
 See [notifications](notifications.md) and [ADR 0012](decisions/0012-reliable-order-confirmations.md).
 
-## Planned topology
+## Current local topology
 
-All components and persistence boundaries below are planned. Arrows from the
-gateway show intended routing, not an implemented checkout dependency graph.
-Persistence nodes denote logical ownership, not dedicated physical servers or
-a requirement to add storage before a service needs it.
+The nine applications and eight owned databases below are implemented. Arrows
+from Gateway indicate public routing, not the complete checkout dependency graph.
+React is the next milestone. Persistence nodes denote logical ownership on the
+local PostgreSQL server, not eight separate physical servers.
 
 ```mermaid
 flowchart TB
-    client[Client / React Frontend] --> gateway[API Gateway]
+    client[HTTP client / future React] --> gateway[API Gateway]
     gateway --> identity[Identity Service]
     gateway --> catalog[Catalog Service]
     gateway --> inventory[Inventory Service]
     gateway --> cart[Cart Service]
+    gateway --> checkout[Checkout Service]
     gateway --> orders[Order Service]
     gateway --> payment[Payment Service]
     checkout --> notification[Notification Service]
@@ -401,9 +408,15 @@ flowchart TB
     catalog --> catalogStore[(Catalog-owned persistence)]
     inventory --> inventoryStore[(Inventory-owned persistence)]
     cart --> cartStore[(Cart-owned persistence)]
+    checkout --> checkoutStore[(Checkout-owned persistence)]
     orders --> orderStore[(Order-owned persistence)]
     payment --> paymentStore[(Payment-owned persistence)]
     notification --> notificationStore[(Notification-owned persistence)]
+    payment -->|provider API| stripe[Stripe test mode]
+    stripe -->|signed webhook / direct ingress| payment
+    notification -->|SMTP| mailpit[Mailpit]
+    metrics[Nine application Actuator endpoints] --> prometheus[Prometheus]
+    prometheus --> grafana[Grafana]
 ```
 
 ## Customer authorization and internal trust
@@ -478,12 +491,12 @@ Cross-service consistency must not rely on distributed transactions.
   service interaction should be synchronous; call chains introduce availability
   and latency dependencies.
 - **Asynchronous events:** use when loose coupling, retries, and eventual
-  consistency suit the workflow. Kafka is planned but not implemented and will
-  be introduced only for a concrete asynchronous requirement.
+  consistency suit the workflow. Kafka is not implemented and would be introduced
+  only for a concrete asynchronous requirement.
 
 There is no current requirement for gRPC; it is not selected.
 
-## Checkout initiation and future completion
+## Checkout initiation and completion
 
 The conceptual sequence is:
 
@@ -511,7 +524,7 @@ competing reservations cannot exceed on-hand stock and that each reservation's
 terminal effect is applied at most once. Checkout initiation reuses these guarantees
 through idempotent internal reservation identities.
 
-## Future reliability requirements
+## Reliability guarantees and remaining work
 
 Checkout implements reservation idempotency, payment-success outbox delivery and
 forward fulfillment recovery as described above. The broader properties below
@@ -530,12 +543,12 @@ is implemented.
 | Timeouts | Bound remote waits and preserve a recoverable state when the outcome is unknown. |
 | Retries | Recover from transient failures without duplicate charges or state transitions. |
 | Observability | Expose logs, metrics, and health information to diagnose failures across services. |
-| Distributed tracing | Follow a checkout request through service calls and asynchronous work. |
-| CI/CD | Automate meaningful builds, tests, and later delivery checks as implementations appear. |
+| Distributed tracing | Deferred until a concrete operational requirement; current correlation is not tracing. |
+| CI/CD | Maven/Compose CI verification is implemented; deployment automation remains deferred. |
 
 ### Payment failure scenario
 
-Future payment integration must assume requests can fail, network calls can
+Payment integration assumes requests can fail, network calls can
 time out, clients can retry, provider callbacks/webhooks can be duplicated, and
 events can arrive more than once. Duplicate payment notifications must not
 create duplicate business effects. Retries must not create duplicate charges or
@@ -575,3 +588,20 @@ and persists only event identity, delivery state and safe diagnostics. Two separ
 local queues provide at-least-once event delivery and retryable SMTP delivery; no
 distributed transaction or broker is introduced. SMTP ambiguity can duplicate an
 external email despite one durable logical notification.
+
+## Frontend contract freeze
+
+The backend public API is frozen for frontend implementation, subject only to bug fixes or explicitly reviewed contract changes.
+
+The [frontend API contract](frontend-api-contract.md) inventories all Gateway
+operations and DTOs, owner/role rules, pagination, stable ProblemDetail codes,
+status semantics, Stripe browser boundary and current idempotency guarantees.
+It also records the local transaction and replay boundaries without introducing
+a shared abstraction. Expected public errors use explicit service-owned codes;
+Inventory's existing machine-consumed codes remain unchanged.
+
+The next sequence is React/TypeScript, full-product/browser E2E verification, then
+public-release hardening. Browser credential storage/cookies, CSRF, CORS origins
+and Stripe.js UX require frontend review. TLS/ingress, abuse controls, retention,
+backups and operational recovery require deployment review. No additional backend
+feature milestone is required for the defined first frontend journey.

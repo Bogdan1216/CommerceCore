@@ -224,6 +224,7 @@ class InventoryHttpIntegrationTests {
                 case "Inventory item already exists" -> "INVENTORY_ITEM_ALREADY_EXISTS";
                 case "Invalid stock adjustment" -> "INVALID_STOCK_ADJUSTMENT";
                 case "Invalid inventory input" -> "INVALID_INVENTORY_INPUT";
+                case "Bad Request" -> "INVALID_REQUEST";
                 default -> null;
             };
             if (code != null) {

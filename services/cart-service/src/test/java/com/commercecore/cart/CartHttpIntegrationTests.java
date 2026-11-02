@@ -163,7 +163,7 @@ class CartHttpIntegrationTests {
         Cart before = getCartService.getInternal(cartId);
         String path = PATH + "/" + cartId + "/items" + (method.equals("PUT") ? "/" + productId : "");
 
-        assertProblem(request(method, path, body), 400, "Invalid cart input");
+        assertProblem(request(method, path, body), 400, "Invalid cart input", "INVALID_CART_INPUT");
 
         Cart loaded = getCartService.getInternal(cartId);
         assertThat(loaded.getUpdatedAt()).isEqualTo(before.getUpdatedAt());
@@ -196,7 +196,7 @@ class CartHttpIntegrationTests {
         String body = method.equals("POST") ? addBody(UUID.randomUUID(), 1)
                 : method.equals("PUT") ? "{\"quantity\":1}" : null;
 
-        assertProblem(request(method, path, body), 404, "Cart not found");
+        assertProblem(request(method, path, body), 404, "Cart not found", "CART_NOT_FOUND");
     }
 
     @ParameterizedTest
@@ -206,7 +206,7 @@ class CartHttpIntegrationTests {
         String path = PATH + "/" + cartId + "/items/" + UUID.randomUUID();
 
         assertProblem(request(method, path, method.equals("PUT") ? "{\"quantity\":1}" : null),
-                404, "Cart item not found");
+                404, "Cart item not found", "CART_ITEM_NOT_FOUND");
         assertThat(getCartService.getInternal(cartId).getItems()).isEmpty();
     }
 
@@ -220,7 +220,7 @@ class CartHttpIntegrationTests {
         String body = method.equals("POST") ? addBody(UUID.randomUUID(), 1)
                 : method.equals("PUT") ? "{\"quantity\":1}" : null;
 
-        assertProblem(request(method, path, body), 400, "Bad Request");
+        assertProblem(request(method, path, body), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     @Test
@@ -230,7 +230,7 @@ class CartHttpIntegrationTests {
         addCartItemService.add(new AddCartItemCommand(cartId, productId, Integer.MAX_VALUE), TestIdentity.CUSTOMER);
 
         assertProblem(request("POST", PATH + "/" + cartId + "/items", addBody(productId, 1)),
-                400, "Invalid cart quantity");
+                400, "Invalid cart quantity", "INVALID_CART_QUANTITY");
 
         assertThat(getCartService.getInternal(cartId).getItems()).singleElement().satisfies(item -> {
             assertThat(item.getQuantity()).isEqualTo(Integer.MAX_VALUE);
@@ -242,7 +242,7 @@ class CartHttpIntegrationTests {
     void shouldRejectMalformedJsonWithoutExposingImplementationDetails() throws IOException, InterruptedException {
         UUID cartId = createCartService.create(TestIdentity.CUSTOMER).getId();
 
-        assertProblem(request("POST", PATH + "/" + cartId + "/items", "{"), 400, "Bad Request");
+        assertProblem(request("POST", PATH + "/" + cartId + "/items", "{"), 400, "Bad Request", "INVALID_REQUEST");
     }
 
     private void assertCartContract(HttpResponse<String> response, UUID cartId) {
@@ -260,11 +260,12 @@ class CartHttpIntegrationTests {
         });
     }
 
-    private void assertProblem(HttpResponse<String> response, int status, String title) {
+    private void assertProblem(HttpResponse<String> response, int status, String title, String code) {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
         assertThat(JsonPath.<Integer>read(response.body(), "$.status")).isEqualTo(status);
         assertThat(JsonPath.<String>read(response.body(), "$.title")).isEqualTo(title);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo(code);
         assertThat(JsonPath.<String>read(response.body(), "$.detail")).isNotBlank();
         assertThat(response.body()).doesNotContain("stackTrace", "org.hibernate", "SQLException", "cart_items", "Exception");
     }

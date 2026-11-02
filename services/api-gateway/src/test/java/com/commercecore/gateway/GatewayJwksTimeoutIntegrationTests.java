@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 
 import com.sun.net.httpserver.HttpServer;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -51,6 +52,7 @@ class GatewayJwksTimeoutIntegrationTests {
         try (HttpClient client = HttpClient.newHttpClient()) {
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
             assertThat(response.statusCode()).isEqualTo(503);
+            assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("AUTHENTICATION_UNAVAILABLE");
             assertThat(response.headers().firstValue("Content-Type").orElseThrow()).startsWith("application/problem+json");
             assertThat(response.body()).doesNotContain("Exception", "127.0.0.1", "localhost");
         }

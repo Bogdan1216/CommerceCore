@@ -73,6 +73,7 @@ public class IdentityHttpSecurity {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(status), detail);
         problem.setTitle(title);
+        problem.setProperty("code", status == 401 ? "AUTHENTICATION_REQUIRED" : "ACCESS_DENIED");
         json.writeValue(response.getOutputStream(), problem);
     }
 }

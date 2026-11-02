@@ -100,7 +100,9 @@ class CustomerAuthorizationIntegrationTests {
         verify(orders).ensure(org.mockito.ArgumentMatchers.argThat(session -> session.customerId().equals(TestIdentity.CUSTOMER)));
         verify(payments).initialize(org.mockito.ArgumentMatchers.argThat(session -> session.customerId().equals(TestIdentity.CUSTOMER)));
         assertThat(post("owner-key", body, token).statusCode()).isEqualTo(200);
-        assertThat(post("owner-key", body, TestIdentity.token(TestIdentity.OTHER, "USER")).statusCode()).isEqualTo(409);
+        HttpResponse<String> denied = post("owner-key", body, TestIdentity.token(TestIdentity.OTHER, "USER"));
+        assertThat(denied.statusCode()).isEqualTo(409);
+        assertThat(denied.body()).doesNotContain("checkoutId", id.toString());
         assertThat(get(id, token).statusCode()).isEqualTo(200);
         for (String role : List.of("USER", "ADMIN")) {
             assertThat(get(id, TestIdentity.token(TestIdentity.OTHER, role)).statusCode()).isEqualTo(404);

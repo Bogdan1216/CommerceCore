@@ -160,6 +160,7 @@ class CheckoutIntegrationTests {
         HttpResponse<String> status = request("GET", "/api/v1/checkouts/" + id, null, null);
         assertThat(status.statusCode()).isEqualTo(200);
         assertThat(status.body()).doesNotContain("clientSecret", "test-only-client-token");
+        assertThat(JsonPath.<Boolean>read(status.body(), "$.restartAllowed")).isFalse();
         verify(payments, times(2)).initialize(any());
     }
 
@@ -167,7 +168,9 @@ class CheckoutIntegrationTests {
     @ValueSource(strings = {"", " ", "invalid key", "too-long"})
     void shouldRejectInvalidIdempotencyKeys(String key) throws Exception {
         String value = key.equals("too-long") ? "x".repeat(129) : key;
-        assertThat(post(value, "{\"cartId\":\"" + CART + "\"}").statusCode()).isEqualTo(400);
+        HttpResponse<String> response = post(value, "{\"cartId\":\"" + CART + "\"}");
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("INVALID_CHECKOUT_INPUT");
         verify(carts, never()).get(any(), org.mockito.ArgumentMatchers.anyString());
     }
 
@@ -184,7 +187,14 @@ class CheckoutIntegrationTests {
     @Test
     void shouldRejectEmptyCartBeforePlanningSideEffects() throws Exception {
         when(carts.get(org.mockito.ArgumentMatchers.eq(CART), org.mockito.ArgumentMatchers.anyString())).thenReturn(new CartClient.Cart(CART, List.of()));
-        assertThat(post("empty", "{\"cartId\":\"" + CART + "\"}").statusCode()).isEqualTo(409);
+        HttpResponse<String> rejected = post("empty", "{\"cartId\":\"" + CART + "\"}");
+        assertThat(rejected.statusCode()).isEqualTo(409);
+        UUID id = UUID.fromString(JsonPath.read(rejected.body(), "$.checkoutId"));
+        CheckoutSession failed = store.get(id);
+        assertThat(failed.status()).isEqualTo(CheckoutStatus.FAILED);
+        assertThat(failed.orderId()).isNull();
+        assertThat(failed.paymentAttemptId()).isNull();
+        assertThat(JsonPath.<Boolean>read(request("GET", "/api/v1/checkouts/" + id, null, null).body(), "$.restartAllowed")).isTrue();
         assertNoDistributedEffects();
     }
 
@@ -206,7 +216,10 @@ class CheckoutIntegrationTests {
     @Test
     void shouldRejectKeyReuseForAnotherCart() throws Exception {
         service.initiate("same-key", CART, TestIdentity.CUSTOMER, TestIdentity.token(TestIdentity.CUSTOMER, "USER"));
-        assertThat(post("same-key", "{\"cartId\":\"" + UUID.randomUUID() + "\"}").statusCode()).isEqualTo(409);
+        HttpResponse<String> response = post("same-key", "{\"cartId\":\"" + UUID.randomUUID() + "\"}");
+        assertThat(response.statusCode()).isEqualTo(409);
+        assertThat(JsonPath.<String>read(response.body(), "$.code")).isEqualTo("CHECKOUT_CONFLICT");
+        assertThat(response.body()).doesNotContain("checkoutId");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM checkout.checkout_sessions", Long.class)).isEqualTo(1);
     }
 
@@ -257,9 +270,13 @@ class CheckoutIntegrationTests {
             reservations.add(line);
             return null;
         }).when(inventory).reserve(any());
-        assertThat(post("stock", "{\"cartId\":\"" + CART + "\"}").statusCode()).isEqualTo(409);
+        HttpResponse<String> rejected = post("stock", "{\"cartId\":\"" + CART + "\"}");
+        assertThat(rejected.statusCode()).isEqualTo(409);
         CheckoutSession session = store.get(jdbc.queryForObject("SELECT id FROM checkout.checkout_sessions", UUID.class));
         assertThat(session.status()).isEqualTo(CheckoutStatus.FAILED);
+        assertThat(JsonPath.<String>read(rejected.body(), "$.checkoutId")).isEqualTo(session.id().toString());
+        HttpResponse<String> failed = request("GET", "/api/v1/checkouts/" + session.id(), null, null);
+        assertThat(JsonPath.<Boolean>read(failed.body(), "$.restartAllowed")).isTrue();
         for (CheckoutLine line : session.lines()) verify(inventory).release(line.reservationId());
         verify(orders, never()).ensure(any());
         verify(payments, never()).initialize(any());

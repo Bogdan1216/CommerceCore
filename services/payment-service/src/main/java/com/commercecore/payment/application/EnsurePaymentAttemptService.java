@@ -24,9 +24,7 @@ public class EnsurePaymentAttemptService {
 
     @Transactional
     public PaymentAttempt ensure(UUID customerId, UUID paymentId, UUID checkoutId, UUID orderId, BigDecimal amount, String currency) {
-        if (customerId == null || paymentId == null || checkoutId == null) {
-            throw new InvalidPaymentInputException("Payment and checkout IDs are required");
-        }
+        requireCheckoutIdentity(customerId, paymentId, checkoutId);
         Instant now = Instant.now();
         PaymentAttempt candidate = new PaymentAttempt(customerId, paymentId, checkoutId, orderId, amount, currency, now, now);
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", row -> { }, "checkout:" + checkoutId);
@@ -44,5 +42,11 @@ public class EnsurePaymentAttemptService {
             throw new PaymentIdentityConflictException();
         }
         return existing;
+    }
+
+    static void requireCheckoutIdentity(UUID customerId, UUID paymentId, UUID checkoutId) {
+        if (customerId == null || paymentId == null || checkoutId == null) {
+            throw new InvalidPaymentInputException("Payment and checkout IDs are required");
+        }
     }
 }
