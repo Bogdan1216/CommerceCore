@@ -492,3 +492,182 @@ Final Git hygiene: whitespace check passed, the index is empty, AGENTS.md and AD
 are unchanged, and no credential/IDE/cache/build paths are Git candidates. The
 38-path manifest includes preserved earlier work; line-ending-only status entries
 remain visible without unrelated content edits. No commit or push was performed.
+
+## Payment reliability investigation (2026-11-02)
+
+### A. Baseline
+
+Branch `fix/payment-state-reconciliation`, HEAD `a781bce`, initially clean worktree.
+The preceding stabilization is already merged. Its 999 backend tests, system
+20/20 and two real browser purchases are historical evidence, not fresh results.
+
+### B. Findings and timeline
+
+The two screenshots previously described as unresolved actually identify the two
+successful purchases in isolated run `564f85ab75a64630b090082c8ab16352`.
+Matching exact UUIDs against its private provider-resource ledger establishes this;
+similar amounts or a generic successful test would not be sufficient.
+
+| Session (redacted reference) | Intent created (UTC) | Success event (UTC) | Fresh provider observation |
+| --- | --- | --- | --- |
+| Screenshot 1, `03a7a892…` | Nov 1, 23:40:59 | Nov 1, 23:41:13 | succeeded, sandbox, 1234 minor RON received |
+| Screenshot 2, `28d4f581…` | Nov 1, 23:41:32 | Nov 1, 23:41:38 | succeeded, sandbox, 1234 minor RON received |
+
+These times are Nov 2, 01:40–01:41 in Europe/Bucharest. A fresh read-only Stripe
+GET verified both amounts, currency, `livemode=false`, matching PaymentAttempt
+metadata and one matching success event each with `pending_webhooks=0`.
+That counter alone does not establish CommerceCore fulfillment.
+
+The retained run report, two browser PASS results and provider ledger supply the
+remaining historical evidence. The control callback in
+`infrastructure/system-tests/browser.py` waits for Notification SENT, calls
+`Suite.assert_completed`, replays the exact owned success event, then repeats
+the completion checks. Those checks require Payment SUCCEEDED, Order PAID,
+Checkout COMPLETED, reservation COMMITTED, one Order/Payment/Cart consumption,
+both source deliveries complete and one logical notification/email.
+
+Classification: intermediate expected pending observations followed by recorded
+completion, not demonstrated stranded payments. The precise local webhook/row
+transition timestamps and transport acknowledgement history were not retained.
+Exact isolated fixture rows were deliberately cleaned after that successful run;
+they are not current normal-runtime customer purchases. No historical rows were
+recreated or edited. Earlier unrelated diagnostic sessions are not automatically
+classified by this evidence.
+
+### C. Root causes
+
+No production defect is demonstrated by these two observations. The earlier
+explanation failed to correlate screenshot UUIDs with the test ledger. This is
+an evidence interpretation correction, not a reason to change payment state.
+No claim is made that every possible payment interruption recovers automatically.
+
+### D. Invariants and existing coverage
+
+| Guarantee | Actual mechanism / relevant existing test |
+| --- | --- |
+| Immutable payment identity and exact amounts | `StripeIntentReconciler.validate`; signed amount/currency/order/intent mismatch integration cases |
+| No new Intent on fulfillment/recovery | Fulfillment/outbox has no Stripe dependency; linked initialization retrieves the same Intent |
+| Verified success only | Raw-body SDK signature verification before `ProcessStripeWebhookService.process`; unsupported processing events do not fulfill |
+| Monotonic terminal state | `PaymentAttempt.requirePending` rejects terminal changes, including late failure after success |
+| Atomic durable success | Payment status, processed event and success outbox share one local transaction; rollback tests inject ledger/outbox insertion failure |
+| Duplicate/concurrent delivery | Attempt row lock, event/outbox uniqueness, leased claim token fencing; duplicate-webhook and two-claimant integration cases |
+| No false Checkout completion | `FulfillCheckoutService.fulfill` advances Inventory commit, Order paid and Cart consumption before COMPLETED |
+| Browser independence | Durable outbox scheduling and forward resume; existing system crash/outage scenarios |
+| Ownership | Customer-owned reads and separately scoped machine callback; no public reconciliation endpoint |
+
+An unsupported processing event is acknowledged without mutation; a timeout or
+browser exit is not a failure transition. A new failure event after success is
+rejected (409), preserving success rather than silently consuming the event.
+The existing local FAILED model is intentionally terminal even though Stripe
+can reuse an Intent after a declined method. Changing that policy would require
+an explicit reviewed retry/cancellation design, not an inferred repair here.
+
+### E. Design decision
+
+Retain existing webhook/outbox recovery. Option A (change transitions) has no
+demonstrated incorrect transition to fix. Option B (extend delivery) duplicates
+already durable leased delivery for these cases. Option C (new reconciliation)
+adds provider calls, concurrency and operational responsibilities without a
+stranded verified success in scope. No scheduler, endpoint, dependency or generic
+abstraction is justified. Missing webhooks and exhausted/conflicting work remain
+explicit operational limitations, not fabricated automatic recovery guarantees.
+
+### F–G. Changes and test-first evidence
+
+Only this existing documentation file changes. No production method, frontend,
+schema, dependency, ADR or test expectation changes. No new regression test or
+RED/GREEN cycle is claimed because no code defect was established.
+
+### H–J. Consistency, concurrency and provider evidence
+
+Fresh Stripe reads prove provider success and correlation for both exact sessions.
+Historical real application checks prove the completed business effects at the
+time of the original run. The earlier deterministic 20/20 run separately covers
+Checkout outage, Payment crash after claim/lost callback, restart/lease recovery,
+duplicate delivery and anti-overselling using a simulated external provider.
+It does not establish real-provider outage recovery. A fresh real sandbox outage
+purchase was not executed; no new charge or arbitrary historical replay occurred.
+
+### K–L. Review and commands
+
+Existing separation keeps initiation, signature verification, reconciliation,
+local persistence and remote delivery distinct. No wrapper or abstraction was
+added. Specific errors preserve ambiguity, local transactions exclude remote
+HTTP and status reads remain read-only. Existing logging uses fixed diagnostics
+and identifiers, not provider bodies. No demonstrated visibility gap required a
+logging change.
+
+Executed from the repository root:
+
+```powershell
+.\mvnw.cmd --batch-mode --no-transfer-progress -pl services/payment-service,services/checkout-service,services/order-service -am test
+.\mvnw.cmd --batch-mode --no-transfer-progress -pl services/payment-service '-Dtest=StripeAmountConverterTests,StripeSdkPaymentGatewayTests' test
+docker info --format '{{.ServerVersion}}'
+git diff --check
+git status --short
+git diff --stat
+git diff
+git diff --staged
+```
+
+The reactor test attempt failed in Order: 7 reported tests, 2 passed, 5
+infrastructure errors, no assertion failures or skips. Payment and Checkout were
+not reached. Testcontainers could not find a valid Docker environment; direct
+Docker info returned HTTP 500 from dockerDesktopLinuxEngine. The separate focused
+unit run passed 21/21, zero failures/errors/skips (real SDK request construction
+with mocked external client, not a real provider transaction).
+
+Private read-only scripts and safe results are under ignored
+`.local/payment-reliability-*`. The initial combined investigation obtained Stripe
+data but timed out on a Docker DB read; a separate provider-only run completed.
+No credentials or client secrets are included in its safe result.
+
+### M. Limitations
+
+BLOCKED: fresh PostgreSQL integration, current normal DB inspection, distributed
+system/browser and sandbox outage recovery validation, because Docker is unhealthy.
+NOT EXECUTED: full Maven verify (no backend change; infrastructure prerequisite
+already failed), new browser flows and new Stripe purchases. Historical successful
+runs are not counted as newly passing tests. No production-readiness claim.
+
+### N. Junior developer walkthrough and safe operator escalation
+
+1. `InitiateCheckoutService.initiate` persists one plan and calls Payment;
+   `InitializeCheckoutPaymentService.initialize` ensures the fixed attempt.
+2. `CreateStripePaymentIntentService.create` uses authoritative values and a stable
+   provider key; `AttachStripePaymentIntentService.attach` locks, validates and
+   persists the immutable provider ID after the remote call.
+3. `StripeWebhookController.receive` verifies raw bytes through the SDK verifier;
+   `ProcessStripeWebhookService.process` correlates identity/amount/currency and
+   atomically writes success, processed-event identity and outbox.
+4. `PaymentOutboxDispatcher.dispatchOne` claims through `PaymentOutboxStore`, calls
+   Checkout outside the DB transaction and records a token-fenced result.
+5. `FulfillCheckoutService.fulfill` resumes durable steps using the same reservation,
+   Order and Cart-consumption identities. Repeated completion is a no-op.
+6. This investigation changes documentation only; these existing methods remain
+   the implementation. Read-only GET status never creates a payment or fulfills it.
+
+For a future stuck session, first read its owned Checkout/Order/Payment state,
+then privately retrieve only its exact linked sandbox Intent and verify immutable
+IDs, amount and currency. Inspect processed events and source outbox separately
+using each service's own role; never cross-join service databases. Preserve safe
+timestamps/correlation before changing anything. Do not publish payloads or keys.
+Provider processing/action-required is not success; retain the same payment.
+Verified SUCCEEDED with retryable PENDING outbox can resume automatically within
+the bounded policy (60-second lease, up to ten claims, capped 300-second backoff).
+FAILED/exhausted outbox, FULFILLMENT_REQUIRED, a correlation mismatch, missing
+webhook evidence or old ambiguous unlinked Intent requires operator escalation.
+Repair the delivery/configuration cause and use a deliberately authorized exact
+event recovery procedure; never confirm again, invent success, reset rows or
+allocate another Intent to reconcile an old payment. No general retry API exists.
+
+Official references: [Stripe webhook behavior](https://docs.stripe.com/webhooks)
+and [PaymentIntent lifecycle](https://docs.stripe.com/payments/paymentintents/lifecycle).
+Their provider guarantees do not replace the service-owned transaction evidence.
+
+### O. Final Git scope
+
+Only `docs/full-product-e2e.md` is modified; local evidence is ignored. No source,
+test, migration, secret, generated artifact or configuration enters the diff.
+Recommended commit: `docs(payments): record pending-session reliability evidence`.
+No commit or push is performed.
