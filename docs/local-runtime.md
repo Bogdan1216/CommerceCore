@@ -317,6 +317,76 @@ checked against the schema; execution awaits a working local Docker engine.
 Current execution limits and the release recommendation are in
 [the release review](public-release.md).
 
+## Application rollback on the local stack
+
+Compose is single-instance per service: restart/rollback causes downtime; there
+is no blue-green or zero-downtime release pipeline. Base images are digest-pinned,
+but application `:local` tags are mutable. After verifying the existing version's
+health and business checks, retain its exact running images before rebuilding,
+using an unused local label:
+
+```powershell
+$rollbackLabel = Read-Host 'Unused rollback label (lowercase letters, digits, dots, underscores or hyphens)'
+if ($rollbackLabel -notmatch '^[a-z0-9][a-z0-9._-]{0,63}$') { throw 'Invalid rollback label' }
+$rollbackFile = Join-Path '.local/rollback' "$rollbackLabel.yaml"
+if (Test-Path -LiteralPath $rollbackFile) { throw 'Rollback label already exists' }
+New-Item -ItemType Directory -Force .local/rollback | Out-Null
+$rollbackServices = @('api-gateway', 'identity-service', 'catalog-service', 'inventory-service', 'cart-service', 'checkout-service', 'order-service', 'payment-service', 'notification-service')
+$rollbackLines = @('services:')
+foreach ($rollbackService in $rollbackServices) {
+    $rollbackContainer = docker compose ps -q $rollbackService
+    if ($LASTEXITCODE -ne 0 -or !$rollbackContainer) { throw "Missing running service: $rollbackService" }
+    $rollbackImage = docker inspect --format '{{.Image}}' $rollbackContainer
+    if ($LASTEXITCODE -ne 0) { throw 'Image inspection failed' }
+    $rollbackTag = "commercecore/${rollbackService}:rollback-$rollbackLabel"
+    docker image inspect --format '{{.Id}}' $rollbackTag 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { throw 'Rollback image tag already exists; choose a new label' }
+    docker image tag $rollbackImage $rollbackTag
+    if ($LASTEXITCODE -ne 0) { throw 'Image snapshot tag failed' }
+    $rollbackLines += "  ${rollbackService}:"
+    $rollbackLines += "    image: $rollbackTag"
+}
+Set-Content -LiteralPath $rollbackFile -Value $rollbackLines -Encoding UTF8
+docker compose -f compose.yaml -f $rollbackFile config --quiet
+```
+
+Do not reuse rollback tags or prune retained images. Keep the matching committed
+source and privately managed configuration/signing identity; an image tag does
+not capture `.env`, Compose settings or database contents. This procedure was
+syntax-reviewed but could not run while Docker was unavailable.
+
+Before applying a release, stop new checkout traffic during the maintenance
+window, inspect existing paid/pending work and take an access-controlled database
+backup with a tested restore plan. Do not discard webhook/outbox work to make a
+restart look healthy. Validate configuration before recreating only the changed
+applications. Health is necessary, but also verify ownership, payment identities
+and durable fulfillment afterward.
+
+If the new application fails, first determine which Flyway versions actually
+committed in each service. **An older image cannot undo a database migration.**
+Use older applications only if their SQL/mappings and service contracts remain
+compatible with the current schema/data. PostgreSQL transactional DDL can roll
+back a failed migration, not an already committed release. Never edit applied
+migrations, run `clean`, delete volumes or blindly `repair` schema history.
+For incompatible changes, prefer a reviewed forward-fix migration; a backup
+restore requires deliberate reconciliation of newer orders, Stripe payments,
+reservations and delivered events. Never erase a paid fact by restoring blindly.
+
+Only after confirming that compatibility and the retained private configuration,
+restore the snapshot applications (same `$rollbackFile`/service list as above):
+
+```powershell
+docker compose -f compose.yaml -f $rollbackFile config --quiet
+docker compose -f compose.yaml -f $rollbackFile up -d --no-build --pull never --wait --wait-timeout 300 $rollbackServices
+docker compose ps
+```
+
+The override changes application image references only, not PostgreSQL or volumes.
+Confirm basic health, public Gateway contracts, outbox progress and owned resource
+reads before reopening traffic. Keep exact safe diagnostics if health fails; do
+not loop deployments indefinitely. The current change introduces no migration,
+but changing images still needs these compatibility checks.
+
 ## Notification and local email
 
 Mailpit uses the official `axllent/mailpit:v1.32.0` image pinned to multi-platform

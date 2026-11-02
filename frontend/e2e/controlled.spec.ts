@@ -47,7 +47,18 @@ test('missing product renders a safe not-found message', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('could not be found');
 });
 
-for (const status of [400, 401, 403, 408, 409, 503, 504]) {
+test('hostile catalog content remains inert text in the browser', async ({ page, model }) => {
+  const payload = '<img src=x onerror="document.documentElement.dataset.xssProbe=1">';
+  model.products[0]!.name = payload;
+  model.products[0]!.description = payload;
+  await page.goto(`/products/${model.products[0]!.id}`);
+  await expect(page.getByRole('heading', { name: payload, exact: true })).toBeVisible();
+  await expect(page.getByText(payload, { exact: true })).toHaveCount(2);
+  await expect(page.locator('main img, main script')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.dataset.xssProbe)).toBeUndefined();
+});
+
+for (const status of [400, 401, 403, 408, 409, 429, 503, 504]) {
   test(`HTTP ${status} has safe error feedback`, async ({ page, model }) => {
     model.failStatus = status;
     await page.goto('/');

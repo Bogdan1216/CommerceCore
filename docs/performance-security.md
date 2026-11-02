@@ -5,6 +5,10 @@ penetration-test certification or ASVS compliance declaration. Security controls
 PBKDF2 work factor, ownership and transactional invariants stay enabled under load.
 No cache, index, connection-pool or JVM tuning was justified by the baseline.
 
+The measurements below are historical. The current
+[nine-gate review](#nine-gate-pre-deployment-review-2026-11-02) adds local credential
+throttling; old authentication throughput figures are not post-throttling results.
+
 ## Run the checks
 
 Use the prerequisites and private configuration in [local runtime](local-runtime.md).
@@ -19,7 +23,7 @@ py -B infrastructure/performance/run.py --profile smoke --label final --pause-de
 py -B infrastructure/performance/run.py --profile load --label final --pause-default-stack
 py -B infrastructure/performance/run.py --profile stress --label final --pause-default-stack
 py -B infrastructure/performance/run.py --profile security --label final --pause-default-stack
-py -B infrastructure/performance/summarize.py <printed-run-uuid>
+py -B infrastructure/performance/summarize.py (Read-Host 'Run UUID printed by the harness')
 py -B infrastructure/system-tests/run.py --pause-default-stack
 ```
 
@@ -295,3 +299,236 @@ is implied by this milestone.
 - [Gateway CVE-2026-47825](https://spring.io/security/cve-2026-47825/)
 - [k6 v2.3.0](https://github.com/grafana/k6/releases/tag/v2.3.0)
 - [Official Temurin image manifest](https://github.com/docker-library/official-images/blob/master/library/eclipse-temurin)
+
+## Nine-gate pre-deployment review (2026-11-02)
+
+Baseline: `hardening/pre-deployment-security`, HEAD `f696550`, clean initial tree.
+The runtime remains local Compose: **nine applications including Gateway**, not
+nine plus a separate Gateway. No production deployment, commit, push, visibility
+change, credential rotation or business-data mutation was performed.
+
+### Gate matrix
+
+| Gate | Initial status / problem | Evidence and action | Final status / remaining boundary |
+| --- | --- | --- | --- |
+| 1. Access control / BOLA | PARTIAL: existing server enforcement; fresh database evidence unavailable | Actual Nimbus/JWKS Gateway tests verify missing/forged/user/service-kind tokens, ADMIN writes, header spoofing and excluded internal routes. Existing per-service ownership tests were inspected. No demonstrated bypass or authorization change. | PARTIAL; real two-USER/ADMIN PostgreSQL ownership/mutation checks BLOCKED by Docker, not replaced with mock authorization |
+| 2. Password reset / token lifecycle | Reset NOT IMPLEMENTED, not advertised as available | No reset endpoint, mail workflow or reset token exists. Identity uses high-entropy refresh tokens, digest-only storage, family-first locking, atomic rotation/replay revocation and explicit expiry. No token-policy change. | Reset NOT IMPLEMENTED; existing refresh/logout behavior source-reviewed, fresh database lifecycle/concurrency tests BLOCKED. A video's 30-minute reset value is not a requirement for 30-day refresh credentials |
+| 3. SQL injection / XSS | PARTIAL: SQL uses bound values, React text rendering; real browser payload coverage strengthened | JDBC placeholders, fixed query structure and repository methods reviewed; no public arbitrary sort/search. Existing hostile-string component test plus new actual-browser inert-image/event-handler probe pass. No exploitable injection demonstrated. | XSS paths tested PASS; SQL execution probes and representative plans BLOCKED. No speculative sanitization library or query rewrite |
+| 4. CORS | PARTIAL: same-origin architecture; cross-origin use NOT IMPLEMENTED | New real-Gateway tests send local-development and untrusted Origins: public GET remains readable by non-browser clients without ACAO/credentials grant; preflight gets 401 without forwarding. No CORS policy rewritten. | PASS for the current same-origin/proxy model. Separate browser/API origins require explicit reviewed deployment configuration |
+| 5. Rate limiting | FAIL: P1 before public exposure; credential requests forwarded without any admission budget | Three parameterized regression cases failed with expected 429/actual 200. Added one bounded local Gateway filter; same three real HTTP cases pass. Unit tests cover expiry, independent peers/operations, alternate encodings, capacity and concurrency. | PARTIAL overall; single-instance credential policy PASS, distributed/per-account and Checkout admission control remain unimplemented deployment requirements |
+| 6. Safe errors | PARTIAL: existing ProblemDetail boundaries; 429 message would misleadingly describe unavailability | Fixed frontend 429 mapping after a failing regression. Real Gateway verifies 401/403/408/413/429/503/504 behavior through relevant tests; 429 carries code, Retry-After, no-store and correlation. Existing backend advice reviewed. | PASS for changed boundaries; exhaustive business 400/404/409/500 runtime paths remain PARTIAL/BLOCKED without PostgreSQL. No catch-all hiding unexpected failures |
+| 7. Indexes / plans | PARTIAL: existing intentional PK/UNIQUE/FK/query indexes | Schema/query inventory below. No measured current regression; no new indexes or changed migrations. | PARTIAL; fresh representative EXPLAIN/ANALYZE BLOCKED. Historical small-table sequential scans are not justification for new indexes |
+| 8. Logging / metrics / alerting | PARTIAL: logs, meters and dashboards implemented; alerting NOT IMPLEMENTED | Existing safe request/outbox logs and nine scrape definitions/eleven panels inspected. Added a bounded-label credential-rejection counter; real HTTP checks confirm Prometheus export. No payload/IP/email metric labels. | PARTIAL; current 9/9 targets and 11/11 panel data BLOCKED. No active rule configuration/delivery channel was invented; exhausted work still needs manual inspection |
+| 9. Deployment / rollback | PARTIAL: local Compose, mutable application tags; no complete rollback walkthrough | Added exact running-image snapshot/override procedure and schema-compatibility/financial-state cautions in local runtime documentation. Example Compose validates. | PARTIAL; rollback execution and restart/data preservation checks BLOCKED. Zero-downtime/blue-green NOT IMPLEMENTED, not simulated by health checks |
+
+### Credential admission policy and proof
+
+The demonstrated credential-admission gap is P1 for public exposure. Misleading
+frontend 429 text and the missing rollback walkthrough are P3 clarity/operational
+issues. No other gate demonstrated a vulnerability requiring a severity upgrade;
+missing reset/alerting/deployment capabilities are classified by their actual scope.
+
+`CredentialRateLimitWebFilter` limits only POST login (30), register (10) and refresh
+(60), separately per connection peer and operation, within one-minute windows
+starting with the first request. Successful and rejected-credential calls both
+consume budget, because hashing/DB work is expensive before the outcome is known.
+Over-budget requests return 429 `REQUEST_RATE_LIMITED`, numeric `Retry-After` in
+seconds, `application/problem+json` and no-store, without calling Identity.
+No request body, account identifier or token is parsed or retained by the limiter.
+Logout, Catalog reads, checkout status, webhooks and internal delivery are unchanged.
+
+The small synchronized admission section performs no network call, crypto or body
+buffering. A monotonic clock avoids wall-clock corrections. The map has at most
+10,000 peer/operation windows; insertion order permits expired-prefix cleanup,
+without rescanning active entries for every unknown peer at saturation. Active
+budgets are never evicted to make room for a rotating identity. Capacity pressure
+denies new buckets temporarily; existing clients keep their independent budget.
+This is a memory bound, not one global request allowance. Fixed-window boundaries
+can permit a burst spanning adjacent windows; this is not a smooth traffic shaper.
+
+Forwarded headers are explicitly not used as client identity. Gateway sets
+`server.forward-headers-strategy: none`; tests rotate spoofed Forwarded/XFF values
+without obtaining another allowance. Local Vite/proxy users and NAT peers can share
+a budget. Multiple Gateway instances and restarts have independent/reset state.
+Distributed attackers, direct internal-network access and proxy trust need a
+deployment-specific edge design. Do not enable blanket forwarded-address trust
+or advertise this limiter as distributed brute-force protection. No Redis or
+limiter dependency was added. Checkout fan-out still needs deployment admission
+control; idempotency and per-request bounds do not replace it.
+
+Normal browser login/registration and coalesced refresh use far fewer requests
+than the budgets; the current 51 component tests and 29 controlled browser tests
+remain green. Backend-authenticated real-browser/system reruns are blocked, so
+compatibility of the entire operator suite is not claimed from these fixtures.
+Old login-load workloads intentionally exceed the new limit: their historical
+throughput is not a new target or a reason to disable security. Future load tests
+must separate expected 429 admission results from accepted credential processing.
+
+Test-first evidence is retained privately in `.local/nine-gate-*.log`:
+
+- `GatewayRateLimitIntegrationTests`: **RED 3 failures**, HTTP 200 instead of 429;
+  **GREEN 3 passes**, actual Gateway/HTTP forwarding and spoofed-peer assertions.
+- Frontend client regression: **RED 1 failure / 7 passes**, misleading unavailable
+  text; **GREEN** as part of the final 51-test suite, with one request/no auto retry.
+- The initial encoded-path unit case incorrectly double-encoded its mock URI;
+  its fixture was corrected to preserve raw URI bytes. That intermediate failure
+  is not evidence of a production URL-encoding vulnerability.
+
+### Source and query review
+
+Ownership is authoritative in service application operations, not React guards:
+Cart `ResourceAuthorizationIntegrationTests` checks owner reads/mutations,
+Checkout `CustomerAuthorizationIntegrationTests` binds key/cart/customer, and
+Order/Payment authorization suites conceal another USER's or ADMIN's resources
+with 404. Service JWT audience/kind/scope is independent of user roles. These
+tests require PostgreSQL; reading them is not a substitute for fresh execution.
+
+Identity `AuthenticationService` and `IdentityStore` preserve password hashing,
+generic login failures, refresh digest lookup and family-before-token locks.
+The frontend keeps auth in memory and serializes refresh. Password recovery/MFA
+are product gaps, not invented reset endpoints. No password or token lifetime changed.
+
+JDBC lookups/updates bind values in Identity, Checkout, Cart consumption, Payment
+and Notification. Advisory-lock prefixes form bound values, not executable SQL.
+Catalog methods select fixed name/id ordering with bounded `CatalogPageRequest`;
+there is no user-supplied SQL identifier or ORDER BY. Product/category text and
+safe error messages render through React nodes, not HTML insertion. The new browser
+probe checks the DOM and execution marker; it is not only a source-string search.
+
+| Query pattern | Existing index/constraint and scope decision |
+| --- | --- |
+| Identity email / refresh credential | UNIQUE normalized_email/token_hash; family index and ACTIVE-family partial unique index support lifecycle |
+| Product/category SKU/slug and category lookup | Existing unique identifiers and products(category_id); no text search API, no speculative search index |
+| Cart aggregate / consumption | PK, UNIQUE(cart_id, product_id), consumption PK and composite line PK |
+| Inventory lookup/reservation replay | UNIQUE product_id and reservation/cancellation PKs; no unimplemented reservation-list index |
+| Checkout key and immutable plan | UNIQUE idempotency_key/order/payment IDs and checkout/product line uniqueness |
+| Order/Payment owned UUID lookup | PK plus unique checkout/provider identity; no customer-history list API requiring a new index |
+| Stripe deduplication / asynchronous due work | Event-ID PK, outbox unique business key and partial due-time/id indexes for Payment, Checkout and Notification |
+
+No Flyway history was edited. Representative PostgreSQL query plans, injection
+round-trips and migration validation remain blocked by unavailable Docker. No
+performance improvement or new capacity figure is claimed.
+
+### Signals and operational limits
+
+The Gateway's new `commercecore_gateway_rate_limited_total` uses only fixed
+operation/application tags. Existing HTTP meters expose status/latency; structured
+logs expose safe correlation and fixed transport/business diagnostics. Payment
+and notification delivery failures remain visible through counters/logs and their
+durable records. Retryable counters classify the error, not necessarily whether
+the attempt budget is already exhausted; they are not backlog gauges.
+
+Inspect each service-owned queue separately for PENDING age, FAILED status,
+attempt_count and last_error. Read-only `GROUP BY status` and oldest-pending-time
+queries are useful manual checks; do not join another service's database or reset
+rows blindly. A missing webhook, failed/exhausted delivery or FULFILLMENT_REQUIRED
+requires investigation, not another charge. Live metrics can miss a crash between
+commit and counter increment; durable records remain authoritative.
+
+There are no configured Prometheus alert rules or Alertmanager/notification
+destination. A minimal service-down/5xx/backlog rule set needs an actual deployment,
+owner, thresholds and delivery channel; this local review adds no fake active
+alerting. Current nine-target/eleven-panel health is BLOCKED, not inherited from
+historical 9/9 and 11/11 results. See [observability](observability.md).
+
+### Verification, remaining actions and review scope
+
+Executed commands from root (frontend commands inside `frontend/`):
+
+```powershell
+.\mvnw.cmd --batch-mode --no-transfer-progress -pl services/api-gateway '-Dtest=GatewayRateLimitIntegrationTests' test
+.\mvnw.cmd --batch-mode --no-transfer-progress -pl services/api-gateway '-Dtest=CredentialRateLimitWebFilterTests' test
+.\mvnw.cmd --batch-mode --no-transfer-progress -pl services/api-gateway test
+.\mvnw.cmd --batch-mode --no-transfer-progress -pl services/api-gateway verify
+.\mvnw.cmd --batch-mode --no-transfer-progress -pl services/api-gateway '-Dtest=CredentialRateLimitWebFilterTests,GatewayRateLimitIntegrationTests' verify
+.\mvnw.cmd --batch-mode --no-transfer-progress -DskipTests package
+.\mvnw.cmd --batch-mode --no-transfer-progress -pl services/identity-service '-Dtest=SigningKeyConfigurationTests' test
+npm.cmd run typecheck
+npm.cmd run typecheck:e2e
+npm.cmd run format:check
+npm.cmd test
+npm.cmd run test:security
+npm.cmd run build
+npm.cmd run test:browser -- --project=chromium-desktop
+git diff --check
+git status --short
+git diff --stat
+git diff
+git diff --staged
+```
+
+Final Gateway verify passed **58 tests**, zero failures/errors/skips, including
+nine deterministic admission cases, three real-HTTP admission/Prometheus cases
+and four added CORS cases. Earlier 57-test runs preceded the additional staggered
+expiry test. Identity signing-key configuration passed **4/4**; expected startup
+denials for invalid keys are the tested behavior, not hidden failures. The full
+reactor compiled/packaged successfully with `-DskipTests`; that command does not
+prove PostgreSQL integration. Frontend **51/51**, security subset **33/33** (overlapping), browser
+**29/29**, typechecks, Prettier and production/sentinel builds passed. No ESLint
+gate is configured. No new external Stripe payment, public stress probe or
+production deployment was performed. Synthetic server-secret build controls
+remain excluded from delivered assets, and unsafe public settings still fail closed.
+
+Docker currently reports a missing `dockerDesktopLinuxEngine` pipe. PostgreSQL
+ownership/token lifecycle tests, SQL plans, system/security profiles, current
+Compose/monitoring health and real rollback execution are BLOCKED. No integration
+test was weakened, skipped to produce green, or replaced with mocked authorization.
+After restoring Docker non-destructively, rebuild affected images and rerun:
+
+```powershell
+docker compose --env-file .env.example config --quiet
+.\mvnw.cmd --batch-mode --no-transfer-progress clean verify
+docker compose build api-gateway
+docker compose up -d --wait --wait-timeout 300
+py -3 infrastructure/system-tests/run.py --pause-default-stack
+py -3 infrastructure/performance/run.py --profile security --label final --pause-default-stack
+```
+
+Use the [rollback procedure](local-runtime.md#application-rollback-on-the-local-stack)
+before replacing images. An old image is safe only with a compatible current
+schema/configuration; it does not reverse committed Flyway work or external Stripe
+facts. Zero downtime and public deployment security remain NOT IMPLEMENTED.
+
+Production changes are confined to one Gateway credential filter, explicit
+forwarded-header policy and one frontend 429 message. The other files contain
+focused tests and documentation. No dependencies, migrations, service boundaries,
+JWT/refresh policy, CORS grants or payment behavior changed. Review found no need
+for a general security framework, new database index, HTML sanitizer or reset
+feature. Gate evidence is scoped; no broad security certification is implied.
+
+Changed-file review manifest:
+
+| File | Purpose |
+| --- | --- |
+| `services/api-gateway/src/main/java/com/commercecore/gateway/CredentialRateLimitWebFilter.java` | Bounded, concurrent, monotonic credential admission and fixed-label rejection meter |
+| `services/api-gateway/src/main/resources/application.yml` | Explicitly reject forwarded-address transformation as a source of peer identity |
+| `services/api-gateway/src/test/java/com/commercecore/gateway/CredentialRateLimitWebFilterTests.java` | Deterministic expiry/isolation/capacity/encoding/concurrency and counter behavior |
+| `services/api-gateway/src/test/java/com/commercecore/gateway/GatewayRateLimitIntegrationTests.java` | Real Gateway RED/GREEN forwarding, 429 contract, spoofing and Prometheus export |
+| `services/api-gateway/src/test/java/com/commercecore/gateway/GatewaySecurityIntegrationTests.java` | Actual versus preflight CORS denial without weakening JWT/role checks |
+| `frontend/src/api/client.ts` | Safe, accurate 429 feedback; no retry policy change |
+| `frontend/src/test/client.test.ts` | Regression for fixed 429 text and one request only |
+| `frontend/e2e/controlled.spec.ts` | Real-browser inert XSS probe and 429 safe-error contract |
+| `docs/architecture.md` | Current local credential-limit boundary |
+| `docs/frontend-api-contract.md` | 429 code, Retry-After, budgets and proxy-sharing limits |
+| `docs/observability.md` | New bounded-label counter and explicit manual-query scope |
+| `docs/local-runtime.md` | Realistic retained-image rollback and migration/payment cautions |
+| `docs/performance-security.md` | Nine-gate evidence, limitations, results and review manifest |
+
+The final source/bundle scan compared 16 configured local values and found no
+actual-secret matches. Pattern candidates remain the established synthetic test
+controls. Local artifacts remain ignored, the index is empty and AGENTS.md/ADRs
+are unchanged. Final whitespace and staged/unstaged reviews passed. No known P0
+fix was omitted in favor of cosmetics. The remaining P1 public-deployment abuse
+boundary is explicitly not solved by a single-process limiter.
+
+Recommendation: **PARTIAL** for pre-deployment security. The demonstrated local
+credential admission defect is mitigated; Internet deployment remains blocked
+on runtime verification, trusted-ingress/distributed abuse design, TLS/CSP,
+operational alerting and deployment-specific recovery. No confirmed P0 bypass,
+credential exposure, injection or unsafe payment mutation was found in this scope.
+
+Recommended commit: `feat(gateway): limit credential requests and verify security gates`.
+
+References: [Spring reactive CORS](https://docs.spring.io/spring-security/reference/reactive/integrations/cors.html),
+[OWASP resource consumption](https://api-security.owasp.org/editions/2023/en/0xa4-unrestricted-resource-consumption/)
+and [Flyway transaction handling](https://documentation.red-gate.com/flyway/flyway-concepts/migrations/migration-transaction-handling).

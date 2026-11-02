@@ -29,6 +29,7 @@ function errorMessage(status: number, code?: string): string {
   if (status === 403) return 'Your account does not have permission for this action.';
   if (status === 404) return 'The requested item could not be found.';
   if (status === 400) return 'Please check the entered values and try again.';
+  if (status === 429) return 'Too many requests. Wait before trying again.';
   if (status === 409)
     return 'This action conflicts with the current state. Reload before trying again.';
   return 'The service is unavailable. The outcome may be unknown; check the current state before repeating an action.';

@@ -94,8 +94,11 @@ after family revocation commits. A family's default absolute lifetime is 30 days
 Real PostgreSQL/security-chain tests cover persistence, rollback, expiry, JWKS,
 forged tokens, and registration/refresh races. See ADR 0008 for details.
 
-Email verification, password reset, MFA, external/social identity, and edge rate
-limiting remain deferred. Identity signing and refresh behavior are unchanged.
+Email verification, password reset, MFA and external/social identity remain deferred.
+Gateway now limits credential POSTs per connection peer and operation in one local
+process; distributed/trusted-ingress abuse protection remains deployment work.
+Identity signing and refresh behavior are unchanged. See the
+[nine-gate review](performance-security.md#nine-gate-pre-deployment-review-2026-11-02).
 
 ### Catalog Service
 
