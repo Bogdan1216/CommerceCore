@@ -105,6 +105,7 @@ public class GatewaySecurityConfiguration {
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .requestCache(cache -> cache.requestCache(NoOpServerRequestCache.getInstance()))
                 .authorizeExchange(requests -> requests
+                        .pathMatchers(HttpMethod.POST, "/api/v1/catalog-assistant/messages").authenticated()
                         .pathMatchers(HttpMethod.GET, "/actuator/health", "/actuator/prometheus").permitAll()
                         .pathMatchers("/internal/**").denyAll()
                         .pathMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",

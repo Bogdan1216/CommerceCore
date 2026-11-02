@@ -16,7 +16,7 @@ current checks, historical evidence and remaining owner actions.
 | Frontend | Catalog browsing, account forms, owned Cart/Checkout, Stripe Elements, ADMIN Catalog and Inventory screens |
 | API Gateway | Explicit versioned routes, JWT validation, request limits and correlation |
 | Identity | Registration/login, signed access JWTs, refresh rotation/reuse detection, logout and machine identities |
-| Catalog | Product/Category CRUD, deterministic pagination and category filtering |
+| Catalog | Product/Category CRUD, deterministic pagination, category filtering and optional AI shopping discovery |
 | Inventory | Stock initialization/adjustment, locked reservations, release/commit and replay protection |
 | Cart | Customer-owned quantities and idempotent purchased-quantity consumption |
 | Checkout | Durable initiation, pre-payment compensation and forward fulfillment after verified payment |
@@ -151,7 +151,13 @@ runtime proof. See [observability](docs/observability.md) and measured
 
 ## Known limitations
 
-- No shipping, tax, refunds, account order-history listing, search, variants or analytics.
+The optional [shopping assistant](docs/shopping-assistant.md) uses OpenAI to interpret
+RO/EN requests, then returns real Catalog facts with Java-enforced price limits.
+Its storefront panel supports bounded follow-ups and factual comparisons. It is
+disabled by default; real-provider and PostgreSQL execution for this change remain
+blocked by missing development credentials and an unavailable Docker engine.
+
+- No shipping, tax, refunds, account order-history listing, general text-search API, variants or analytics.
 - Order cancellation is local; it does not coordinate Checkout, Stripe or Inventory.
 - Payment retry, reservation expiry and automatic operator redrive of exhausted
   outboxes are not implemented. Pending is not proof of payment success or failure.

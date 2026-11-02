@@ -13,6 +13,14 @@ export class ApiError extends Error {
 
 function errorMessage(status: number, code?: string): string {
   const messages: Record<string, string> = {
+    AI_UNAVAILABLE:
+      'The shopping assistant is unavailable. You can continue browsing the collection.',
+    AI_TIMEOUT:
+      'The shopping assistant timed out. No purchase was made; continue browsing or try later.',
+    AI_INVALID_OUTPUT:
+      'The assistant could not safely interpret this request. Try a simpler shopping question.',
+    AI_INVALID_INPUT: 'Check your question or reset the conversation before trying again.',
+    AI_BUSY: 'The assistant is busy. Wait before sending another message.',
     CATEGORY_IN_USE:
       'This category contains products. Move or remove those products before deleting it.',
     DUPLICATE_CATEGORY_SLUG: 'A category already uses this slug.',

@@ -1329,3 +1329,136 @@ dialog::backdrop {
         scroll-behavior: auto !important;
     }
 }
+
+/* A nonmodal shopping companion: ordinary browsing stays available. */
+.shopping-assistant {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 40;
+}
+.assistant-entry {
+    box-shadow: 0 4px 22px #0002;
+    gap: 16px;
+}
+.assistant-panel {
+    position: absolute;
+    right: 0;
+    bottom: 64px;
+    width: min(460px, calc(100vw - 32px));
+    max-height: min(740px, calc(100dvh - 120px));
+    display: flex;
+    flex-direction: column;
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    border: 1px solid #d8d9d1;
+    box-shadow: 0 14px 50px #0002;
+}
+.assistant-header {
+    display: flex;
+    align-items: start;
+    gap: 12px;
+    padding: 20px;
+    border-bottom: 1px solid #dedfd8;
+}
+.assistant-header h2 {
+    font-size: 26px;
+    margin: 8px 0 0;
+}
+.assistant-header button {
+    min-height: 44px;
+}
+.assistant-transcript {
+    padding: 20px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+}
+.assistant-transcript p {
+    margin: 0 0 16px;
+}
+.assistant-privacy,
+.assistant-form small {
+    font-size: 12px;
+    line-height: 1.6;
+}
+.assistant-examples {
+    display: grid;
+    gap: 8px;
+}
+.assistant-examples button {
+    background: transparent;
+    border: 1px solid #c7cabe;
+    padding: 12px;
+    min-height: 44px;
+    text-align: left;
+    cursor: pointer;
+}
+.assistant-turn {
+    border-top: 1px solid #dedfd8;
+    padding-top: 20px;
+    margin-top: 20px;
+}
+.assistant-question {
+    background: #edf0e7;
+    padding: 12px;
+}
+.assistant-product {
+    display: grid;
+    gap: 7px;
+    border: 1px solid #dedfd8;
+    padding: 14px;
+    margin: 10px 0;
+}
+.assistant-product > a {
+    font-size: 19px;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+}
+.assistant-product p {
+    font-size: 13px;
+    margin: 0;
+    white-space: pre-wrap;
+}
+.assistant-form,
+.assistant-signin {
+    padding: 16px 20px;
+    border-top: 1px solid #dedfd8;
+}
+.assistant-form label {
+    display: block;
+    margin-bottom: 8px;
+}
+.assistant-form textarea {
+    width: 100%;
+    resize: vertical;
+    max-height: 110px;
+    border: 1px solid #aeb3a4;
+    padding: 10px;
+    background: white;
+    color: #252820;
+}
+.assistant-actions {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 10px 0;
+}
+.assistant-actions .button {
+    min-height: 44px;
+    padding: 10px 14px;
+}
+@media (max-width: 600px) {
+    .shopping-assistant {
+        right: 16px;
+        bottom: 16px;
+    }
+    .assistant-panel {
+        bottom: 60px;
+        max-height: calc(100dvh - 100px);
+    }
+    .assistant-header,
+    .assistant-transcript {
+        padding: 16px;
+    }
+}

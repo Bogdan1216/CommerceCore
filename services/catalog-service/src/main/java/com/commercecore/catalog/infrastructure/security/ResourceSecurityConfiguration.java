@@ -75,6 +75,7 @@ public class ResourceSecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/prometheus").permitAll()
                         .requestMatchers("/internal/**").denyAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/catalog-assistant/messages").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/**", "/api/v1/categories", "/api/v1/categories/**").permitAll()
                         .requestMatchers("/api/v1/products", "/api/v1/products/**", "/api/v1/categories", "/api/v1/categories/**").hasRole("ADMIN")
                         .anyRequest().denyAll())

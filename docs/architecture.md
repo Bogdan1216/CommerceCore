@@ -102,6 +102,15 @@ Identity signing and refresh behavior are unchanged. See the
 
 ### Catalog Service
 
+Catalog also owns the optional, authenticated shopping-assistant message endpoint.
+One OpenAI structured-intent call precedes a bounded read-only Catalog query;
+Java owns price/currency enforcement and factual replies. Provider HTTP never runs
+inside a database transaction. A session-memory storefront panel sends bounded
+untrusted preferences, not private customer records or full transcripts. Gateway
+routes the endpoint and applies its own 12/minute peer budget; no new service,
+database migration or dependency is introduced. See [behavior, limits and current
+verification gaps](shopping-assistant.md).
+
 `catalog-service` owns products, categories, product names, descriptions,
 metadata, and prices. It must not own physical stock quantities.
 

@@ -1,0 +1,20 @@
+{
+  "type": "object", "additionalProperties": false,
+  "required": ["language", "action", "filters", "references"],
+  "properties": {
+    "language": {"type": "string", "enum": ["en", "ro"]},
+    "action": {"type": "string", "enum": ["SEARCH", "CHEAPER", "COMPARE", "DETAILS", "CLARIFY"]},
+    "references": {"type": "array", "maxItems": 2, "items": {"type": "integer", "minimum": 1, "maximum": 4}},
+    "filters": {
+      "type": "object", "additionalProperties": false,
+      "required": ["terms", "exclusions", "minPrice", "maxPrice", "currency"],
+      "properties": {
+        "terms": {"type": "array", "maxItems": 3, "items": {"type": "array", "minItems": 1, "maxItems": 3, "items": {"type": "string", "minLength": 1, "maxLength": 80}}},
+        "exclusions": {"type": "array", "maxItems": 4, "items": {"type": "string", "minLength": 1, "maxLength": 80}},
+        "minPrice": {"type": ["string", "null"]},
+        "maxPrice": {"type": ["string", "null"]},
+        "currency": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
+import { ShoppingAssistant } from './ShoppingAssistant';
 
 export function StoreLayout() {
   const { user } = useAuth();
@@ -32,6 +33,7 @@ export function StoreLayout() {
         <span>A considered catalog. A clear experience.</span>
         <span>Development · Stripe test mode</span>
       </footer>
+      <ShoppingAssistant key={user?.id ?? 'anonymous'} signedIn={!!user} />
     </>
   );
 }

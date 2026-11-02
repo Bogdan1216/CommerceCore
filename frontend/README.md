@@ -176,6 +176,17 @@ and browser storage access still require care.
 The [security revalidation](../docs/frontend-security-revalidation.md) documents the
 current source, bundle, environment, network, artifact and reachable-history review.
 
+## Shopping assistant
+
+The storefront includes a compact RO/EN shopping panel using the real Catalog
+assistant API. It requires customer sign-in, retains at most eight turns in memory,
+renders Catalog facts as text, links to existing product pages, and clears on reset,
+logout/account switch or refresh. It never mutates commercial state. Messages and
+bounded preferences are sent to OpenAI through Catalog, with the provider key kept
+exclusively on the backend. See [setup, contract, limits and demo](../docs/shopping-assistant.md).
+Real OpenAI and full-stack PostgreSQL verification remain blocked until credentials
+and Docker are available. Controlled UI fixtures do not prove those integrations.
+
 ## Checkout recovery
 
 The owner-scoped recovery reference contains only Cart/key/Checkout UUIDs, never

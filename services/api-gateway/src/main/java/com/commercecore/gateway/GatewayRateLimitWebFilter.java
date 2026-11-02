@@ -23,12 +23,13 @@ import tools.jackson.databind.ObjectMapper;
 
 @Component
 @Order(-90) // After Spring Security (-100), before request-body buffering and routing.
-public class CredentialRateLimitWebFilter implements WebFilter {
+public class GatewayRateLimitWebFilter implements WebFilter {
     private static final Duration WINDOW = Duration.ofMinutes(1);
     private static final long WINDOW_NANOS = WINDOW.toNanos();
     private static final int MAX_BUCKETS = 10_000;
     private static final List<Policy> POLICIES = List.of(
-            policy("login", 30), policy("register", 10), policy("refresh", 60));
+            policy("login", 30), policy("register", 10), policy("refresh", 60),
+            new Policy("shopping-assistant", PathPatternParser.defaultInstance.parse("/api/v1/catalog-assistant/messages"), 12));
 
     private record Policy(String operation, PathPattern path, int limit) { }
     private record ClientOperation(String peer, String operation) { }
@@ -40,11 +41,11 @@ public class CredentialRateLimitWebFilter implements WebFilter {
     private final LongSupplier nanoTime;
 
     @Autowired
-    public CredentialRateLimitWebFilter(ObjectMapper json, MeterRegistry meters) {
+    public GatewayRateLimitWebFilter(ObjectMapper json, MeterRegistry meters) {
         this(json, meters, System::nanoTime);
     }
 
-    CredentialRateLimitWebFilter(ObjectMapper json, MeterRegistry meters, LongSupplier nanoTime) {
+    GatewayRateLimitWebFilter(ObjectMapper json, MeterRegistry meters, LongSupplier nanoTime) {
         this.json = json;
         this.meters = meters;
         this.nanoTime = nanoTime;
@@ -61,7 +62,7 @@ public class CredentialRateLimitWebFilter implements WebFilter {
                 var remote = exchange.getRequest().getRemoteAddress();
                 String peer = remote != null && remote.getAddress() != null
                         ? remote.getAddress().getHostAddress() : "unresolved-peer";
-                long retryAfter = reserveCredentialRequest(peer, policy);
+                long retryAfter = reserveRequest(peer, policy);
                 if (retryAfter > 0) {
                     meters.counter("commercecore.gateway.rate.limited", "operation", policy.operation()).increment();
                     var response = exchange.getResponse();
@@ -70,7 +71,7 @@ public class CredentialRateLimitWebFilter implements WebFilter {
                     response.getHeaders().setCacheControl("no-store");
                     response.getHeaders().set("Retry-After", Long.toString(retryAfter));
                     ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS,
-                            "Too many credential requests. Wait before trying again.");
+                            "Too many requests. Wait before trying again.");
                     problem.setProperty("code", "REQUEST_RATE_LIMITED");
                     return response.writeWith(Mono.just(response.bufferFactory().wrap(json.writeValueAsBytes(problem))));
                 }
@@ -80,7 +81,7 @@ public class CredentialRateLimitWebFilter implements WebFilter {
         return chain.filter(exchange);
     }
 
-    private synchronized long reserveCredentialRequest(String peer, Policy policy) {
+    private synchronized long reserveRequest(String peer, Policy policy) {
         long now = nanoTime.getAsLong();
         // Insertion order is window-start order; expire only the oldest prefix, without scanning active buckets.
         while (!windows.isEmpty() && now - windows.firstEntry().getValue().startedAt() >= WINDOW_NANOS) {

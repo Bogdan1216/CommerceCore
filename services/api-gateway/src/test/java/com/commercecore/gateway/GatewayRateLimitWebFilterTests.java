@@ -25,10 +25,24 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class CredentialRateLimitWebFilterTests {
+class GatewayRateLimitWebFilterTests {
+    @Test
+    void shouldBoundAssistantCallsIndependentlyOfCredentialAndCatalogTraffic() {
+        for (int request = 0; request < 12; request++) {
+            assertThat(post("192.0.2.50", "/api/v1/catalog-assistant/messages").getResponse().getStatusCode().value()).isEqualTo(200);
+        }
+        var denied = post("192.0.2.50", "/api/v1/catalog-assistant/messages");
+        assertThat(denied.getResponse().getStatusCode().value()).isEqualTo(429);
+        assertThat(denied.getResponse().getHeaders().getFirst("Retry-After")).isEqualTo("60");
+        assertThat(post("192.0.2.50", "/api/v1/auth/login").getResponse().getStatusCode().value()).isEqualTo(200);
+        assertThat(post("192.0.2.50", "/api/v1/products").getResponse().getStatusCode().value()).isEqualTo(200);
+        now.set(Duration.ofMinutes(1).toNanos());
+        assertThat(post("192.0.2.50", "/api/v1/catalog-assistant/messages").getResponse().getStatusCode().value()).isEqualTo(200);
+    }
+
     private final AtomicLong now = new AtomicLong();
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-    private final CredentialRateLimitWebFilter filter = new CredentialRateLimitWebFilter(
+    private final GatewayRateLimitWebFilter filter = new GatewayRateLimitWebFilter(
             JsonMapper.builder().addMixIn(ProblemDetail.class, ProblemDetailJacksonMixin.class).build(), meters, now::get);
 
     @ParameterizedTest

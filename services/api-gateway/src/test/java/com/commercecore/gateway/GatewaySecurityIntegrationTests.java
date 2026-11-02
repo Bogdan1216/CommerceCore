@@ -44,6 +44,18 @@ class GatewaySecurityIntegrationTests {
 
     private final int port;
 
+    @Test
+    void shouldRequireAuthenticationAndRouteAssistantMessagesWithoutGrantingCommercialWritePermissions() throws Exception {
+        int before = CALLS.get();
+        String path = "/api/v1/catalog-assistant/messages";
+        assertThat(request("POST", path, null).statusCode()).isEqualTo(401);
+        assertThat(CALLS.get()).isEqualTo(before);
+        String token = TestIdentity.token(TestIdentity.CUSTOMER, "USER");
+        assertThat(request("POST", path, token).statusCode()).isEqualTo(200);
+        assertThat(PATH.get()).isEqualTo(path);
+        assertThat(request("DELETE", path, token).statusCode()).isEqualTo(403);
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void shouldRejectOversizedBodiesBeforeForwardingIncludingChunkedInput(boolean chunked) throws Exception {
