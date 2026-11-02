@@ -2,6 +2,19 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError, configureSession, json, request } from '../api/client';
 
 describe('Gateway HTTP boundary', () => {
+  it('explains throttling without exposing response details or repeating a write', async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      new Response('{"code":"REQUEST_RATE_LIMITED","detail":"private details"}', {
+        status: 429,
+        headers: { 'Retry-After': '60' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    await expect(request('/auth/login', json('POST', {}), false)).rejects.toThrow(
+      'Too many requests. Wait before trying again.',
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
   it('does not replay an old request under a newly signed-in account', async () => {
     const refresh = vi.fn(async () => true);
     const fetcher = vi.fn(async () => {

@@ -1,5 +1,6 @@
 server:
   port: ${GATEWAY_PORT:8087}
+  forward-headers-strategy: none
 
 management:
   metrics:

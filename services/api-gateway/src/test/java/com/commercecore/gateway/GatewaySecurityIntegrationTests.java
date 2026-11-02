@@ -108,6 +108,36 @@ class GatewaySecurityIntegrationTests {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1:5173", "https://untrusted.invalid"})
+    void shouldNotGrantCrossOriginReadAccessForDevelopmentOrUntrustedOrigins(String origin) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/products"))
+                .timeout(Duration.ofSeconds(10)).header("Origin", origin).GET().build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+            assertThat(response.headers().firstValue("Access-Control-Allow-Credentials")).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1:5173", "https://untrusted.invalid"})
+    void shouldDenyCrossOriginPreflightWithoutForwardingToTheCredentialEndpoint(String origin) throws Exception {
+        int before = CALLS.get();
+        HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/auth/login"))
+                .timeout(Duration.ofSeconds(10)).header("Origin", origin)
+                .header("Access-Control-Request-Method", "POST")
+                .header("Access-Control-Request-Headers", "Content-Type,Authorization")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody()).build();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(401);
+            assertThat(response.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+            assertThat(CALLS.get()).isEqualTo(before);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"/api/v1/carts", "/api/v1/checkouts/123", "/api/v1/orders/123", "/api/v1/payments/123", "/api/v1/auth/me"})
     void shouldRequireRealJwtAndForwardOriginalAuthorization(String path) throws Exception {
         assertThat(request("GET", path, null).statusCode()).isEqualTo(401);

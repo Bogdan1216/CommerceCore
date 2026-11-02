@@ -275,6 +275,7 @@ lists are not currently promised. Never render raw server payloads as HTML.
 | 403 | ACCESS_DENIED |
 | 404 | CATEGORY_NOT_FOUND; PRODUCT_NOT_FOUND; CART_NOT_FOUND; CART_ITEM_NOT_FOUND; CHECKOUT_NOT_FOUND; ORDER_NOT_FOUND; PAYMENT_ATTEMPT_NOT_FOUND; INVENTORY_ITEM_NOT_FOUND; RESERVATION_NOT_FOUND |
 | 409 | DUPLICATE_CATEGORY_SLUG; CATEGORY_IN_USE; DUPLICATE_PRODUCT_SKU; DUPLICATE_PRODUCT_SLUG; DUPLICATE_EMAIL; CHECKOUT_CONFLICT; INVALID_ORDER_STATE; INVENTORY_ITEM_ALREADY_EXISTS; INVALID_STOCK_ADJUSTMENT; INVALID_STOCK_RESERVATION; INVALID_RESERVATION_STATE |
+| 429 | REQUEST_RATE_LIMITED at Gateway for credential POSTs; numeric Retry-After seconds and no-store |
 | 405 / 406 / 415 | METHOD_NOT_ALLOWED / NOT_ACCEPTABLE / UNSUPPORTED_MEDIA_TYPE when MVC handles that failure; security may reject unsupported operations earlier. |
 | 408 / 413 | REQUEST_TIMEOUT / REQUEST_TOO_LARGE at Gateway |
 | 503 | CHECKOUT_UNAVAILABLE; AUTHENTICATION_UNAVAILABLE at Gateway |
@@ -287,6 +288,13 @@ Unexpected infrastructure/framework failures are not business signals and may la
 a code; fall back safely to HTTP status. Other framework statuses use `HTTP_<status>`
 where the service advice handles them. Do not branch on database exception text.
 No automatic retry of non-idempotent writes is justified by a 5xx alone.
+
+Gateway credential POST budgets per connection IP are login 30, register 10 and
+refresh 60 within independent one-minute windows. Responses above the budget are
+not forwarded. Do not automatically replay a write on 429; wait before explicit
+retry. The UI shows a fixed safe message. The local Vite proxy shares one peer
+address, so its users share those budgets. This is not a distributed/NAT-aware
+quota or account lockout; see the nine-gate review for deployment limits.
 
 ## Idempotency and local transaction boundaries
 

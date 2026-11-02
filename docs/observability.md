@@ -166,6 +166,16 @@ No real Stripe payment is needed for observability verification.
 There is no Loki/log shipping/search, tracing/spans/OTel, alerting, production TLS,
 production Grafana identity, cloud monitoring or monitoring backup strategy.
 
+Gateway's local credential limiter exports
+`commercecore_gateway_rate_limited_total{operation="login"}`
+(operation is one of `login`, `register`, `refresh`, plus the normal application tag). Real
+Gateway HTTP tests verify export after a rejected request. No IP, email, subject
+or credential is a metric label.
+`sum by (operation) (rate(commercecore_gateway_rate_limited_total[5m]))` is a manual diagnostic query,
+not an active alert rule. This is process-lifetime telemetry and resets on restart.
+See the [nine-gate review](performance-security.md#nine-gate-pre-deployment-review-2026-11-02)
+for the difference between current signals and unimplemented alert delivery.
+
 ## Notification telemetry
 
 Prometheus now scrapes nine application targets, including `notification-service`.
