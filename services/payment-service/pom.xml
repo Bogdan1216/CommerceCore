@@ -29,7 +29,7 @@
         <dependency>
             <groupId>com.stripe</groupId>
             <artifactId>stripe-java</artifactId>
-            <version>34.0.0</version>
+            <version>34.1.0</version>
         </dependency>
         <!-- Stripe declares Gson at runtime; its typed JSON error boundary is used directly. -->
         <dependency>
