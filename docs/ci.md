@@ -2,9 +2,18 @@
 
 ## Verification
 
-`.github/workflows/ci.yml` defines `CI`, with one job named `verify`. It runs on
+`.github/workflows/ci.yml` defines `CI`, with `verify` and `frontend` jobs. It runs on
 PRs targeting `main`, pushes to `main`, and manual dispatch. There are no path
 filters or per-service builds: Maven remains the verification source of truth.
+
+The frontend job uses Node 24, lockfile-based `npm ci`, both TypeScript checks,
+Prettier, unit/component tests, the security sentinel build and production build.
+It installs Playwright Chromium and runs the `chromium-desktop` controlled suite.
+These tests intercept explicit API/provider fixtures; they do not prove real
+PostgreSQL or Stripe behavior. Its timeout is 15 minutes. No ESLint script is
+configured. Real-backend/system/browser and sandbox gates remain explicit local
+operations, documented in [system testing](system-testing.md) and
+[browser testing](full-product-e2e.md).
 
 The job uses GitHub-hosted `ubuntu-24.04`, Temurin Java 21, and:
 
@@ -25,7 +34,9 @@ Surefire's default test naming patterns and requires explicit manual opt-in.
 Existing integration tests use the `*Tests` pattern and execute through Surefire;
 there is no separate Failsafe execution configured in the reactor.
 
-The local baseline was 795 tests in 4 minutes 45 seconds. A 30-minute job timeout
+The original local baseline was 795 tests in 4 minutes 45 seconds; later counts
+are dated in [the release review](public-release.md), not fixed CI expectations.
+A 30-minute job timeout
 allows cold dependency/image downloads and slower hosted runners while bounding
 hangs. PR runs share a workflow/PR concurrency group and cancel obsolete running
 versions. Push/manual groups use the ref; running `main` verification is not
@@ -58,6 +69,7 @@ Actions are pinned to full commits resolved from their official release tags:
 | --- | --- | --- |
 | `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
 | `actions/setup-java` | v6.1.0 | `b843ebf9b913146b38da2eaa7aeddf76074ae1ad` |
+| `actions/setup-node` | v6.5.0 | `249970729cb0ef3589644e2896645e5dc5ba9c38` |
 
 Pins were verified through the original repositories' GitHub release/tag APIs.
 Review updates as dependencies. Workflow dependency lockfiles were evaluated but
@@ -95,9 +107,9 @@ Dependency Review should run on PRs with `contents: read`, using the official pi
 `actions/dependency-review-action`, rejecting new high/critical vulnerabilities
 (`fail-on-severity: high`), without license lists or ignored failures.
 
-After pushing this change and observing a successful GitHub run, configure a `main`
-branch rule/ruleset to require PRs and the `verify` check from workflow `CI` (shown
-as `CI / verify` in the PR checks UI). Select the actual emitted check and require
+After observing a successful GitHub run, configure a `main` branch rule/ruleset to
+require PRs and both `verify` and `frontend and controlled browser` checks from
+workflow `CI`. Select the actual emitted checks and require
 the branch to be up to date before merging. Do not require nonexistent CodeQL or
 dependency-review checks; add them only after those features are available and
 their checks have run successfully. Files alone do not enable branch protection,

@@ -7,6 +7,26 @@ the supplied key-generation helper. Java/Maven/OpenSSL on the host are not requi
 to build the images. Keep Docker CLI on PATH. Allow at least 4 GB of Docker memory;
 6 GB or more provides headroom. A cold build requires registry/Maven network access.
 
+## Prerequisites and first-clone order
+
+Install Git, Docker/Compose and Node 22.12+ with npm (Node 24 is used in CI).
+Java 21 is required for host Maven/Testcontainers verification, not Docker image
+packaging. Python 3.11+ is needed only for optional system/browser operator runners.
+Stripe CLI and sandbox keys are optional until testing payments. No host database
+or global Maven installation is required. Observability is provisioned by Compose;
+it is optional to the business workflow, not a prerequisite for API correctness.
+
+```powershell
+git clone https://github.com/Bogdan1216/CommerceCore.git
+cd CommerceCore
+docker info --format '{{.ServerVersion}}'
+```
+
+Proceed to private environment/key setup below, build/start Compose, then start
+the [frontend](../frontend/README.md). On a fresh clone copy templates once; do
+not replace an existing `.env`, database volume or signing keypair to resolve a
+startup failure. Never upload expanded Compose configuration or private logs.
+
 ## First startup
 
 From the repository root, copy the template and replace all password and machine-client secret
@@ -194,6 +214,32 @@ host forwarding to `http://localhost:18086/api/v1/payments/stripe/webhook`, with
 SDK-compatible event API version described in ADR 0005. Gateway intentionally does
 not route this webhook. Its raw-body signature verification is unchanged.
 
+For a manual local purchase, first install/login the official Stripe CLI in the
+same terminal environment where `stripe --version` succeeds. Keep this listener
+running in a separate private terminal:
+
+```powershell
+stripe listen --events payment_intent.succeeded,payment_intent.payment_failed --forward-to http://localhost:18086/api/v1/payments/stripe/webhook
+```
+
+The readiness output contains a signing secret: do not record/share that terminal.
+Privately set the listener's current signing secret and a matching account's test
+API key in ignored root `.env`; recreate Payment so it receives them. The event API
+version must match the installed Stripe Java SDK; use the existing
+[sandbox guide](stripe-sandbox-e2e.md) for compatibility checks rather than disabling
+deserialization/signature checks. Configure only the test publishable key in
+ignored `frontend/.env.local`, then restart Vite. All three must use the same
+sandbox/account context. Reopening a listener requires checking its secret again.
+
+Use a synthetic customer, an operator-created product with stock, and Stripe's
+official Visa test card `4242 4242 4242 4242`, a future expiry and test CVC.
+Never use a real card. The browser confirms through Elements; do not also run a
+CLI confirmation for that purchase. Wait for backend COMPLETED/Order PAID, then
+inspect the matching Mailpit message. If pending persists, retain the same
+checkout/payment identity and follow the read-only investigation in
+[the payment report](full-product-e2e.md#payment-reliability-investigation-2026-11-02).
+Do not create another payment to repair an ambiguous outcome.
+
 The direct Payment binding exposes that service's port to local processes, including
 its internal APIs; it is not a webhook-only firewall. Trust local users/processes.
 Other service ports and PostgreSQL are not published, but containers on the backend
@@ -216,8 +262,60 @@ CI validates Compose with `.env.example` and `config --quiet`, requiring no real
 secrets or key files. It retains the full Maven/Testcontainers gate. Building nine
 images or booting the distributed stack on every PR would duplicate packaging and
 increase runner cost, so system-level Compose E2E/image CI is deferred. Production
-deployment, TLS, mTLS, backups, distributed tracing, brokers and frontend
-remain out of scope.
+deployment, TLS, mTLS, backups, distributed tracing and brokers remain out of scope.
+The frontend is implemented and runs separately; Vite is not a production ingress.
+
+## Authorized local ADMIN and demo data
+
+A new database contains no seeded products or privileged account. Register a
+synthetic account through `/account`; public registration grants USER only.
+Only the repository operator controlling this private development database may
+grant ADMIN. No API, default password or application privilege-escalation path is
+introduced. In a private PowerShell terminal at the repository root:
+
+```powershell
+$adminEmail = Read-Host 'Normalized email of your own registered local demo account'
+@'
+INSERT INTO identity.user_roles(user_id, role)
+SELECT id, 'ADMIN' FROM identity.users WHERE normalized_email = :'admin_email'
+ON CONFLICT (user_id, role) DO NOTHING;
+SELECT count(*) AS matching_admin_accounts
+FROM identity.users u JOIN identity.user_roles r ON r.user_id = u.id
+WHERE u.normalized_email = :'admin_email' AND r.role = 'ADMIN';
+'@ | docker compose exec -T postgres psql -U identity_user -d commercecore_identity --set=ON_ERROR_STOP=1 "--set=admin_email=$adminEmail"
+Remove-Variable adminEmail
+```
+
+The count must be exactly 1; zero means the registered account was not found.
+This uses only Identity's own database and parameter quoting, not concatenated SQL.
+Logout and login again to obtain a token containing the role. Open
+`/admin/categories`, `/admin/products`, then `/admin/inventory`: create a synthetic
+category and product, then initialize stock using that Product UUID. Catalog
+does not initialize Inventory automatically. Use a separate USER account for the
+customer demo. Never grant privileges to an unknown account or use this procedure
+as a production identity-management design. This documented procedure has been
+checked against the schema; execution awaits a working local Docker engine.
+
+## Troubleshooting and non-destructive shutdown
+
+- If Docker reports HTTP 500 or the `dockerDesktopLinuxEngine` pipe is missing,
+  open Docker Desktop and select Linux containers, wait for engine readiness,
+  then rerun `docker info`. If necessary restart Docker Desktop deliberately;
+  it interrupts other local containers. Do not reset/delete volumes. Once ready,
+  run Compose validation, `up --wait`, health checks and Maven verification again.
+- `config --quiet` checks syntax/interpolation; it does not prove engine or DB health.
+- If `stripe` is not recognized, install the official CLI and reopen the terminal
+  or use its actual executable path. Do not paste keys into chat/command arguments.
+- If Vite port 5173 is occupied, inspect/stop your existing Vite process; the strict
+  port prevents accidentally demonstrating a different stale build. Do not kill
+  unrelated Node processes. A server restart applies private-file deny rules.
+- Stop Vite/listener with Ctrl+C. `docker compose stop` preserves containers and
+  named volumes; stopping Mailpit can lose its ephemeral inbox. Ordinary
+  `docker compose down` preserves named volumes but removes that inbox.
+  Neither is a backup; never use `down -v` for troubleshooting normal data.
+
+Current execution limits and the release recommendation are in
+[the release review](public-release.md).
 
 ## Notification and local email
 

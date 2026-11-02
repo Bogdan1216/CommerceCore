@@ -1,130 +1,177 @@
 # CommerceCore
 
-CommerceCore is a Java 21 / Spring Boot 4.1.2 e-commerce backend built to demonstrate
-correct, understandable service boundaries, persistence, security and distributed
-workflow recovery. It is a portfolio project developed in reviewable increments.
+CommerceCore is a Java 21 / Spring Boot 4.1.2 e-commerce portfolio application
+with a React/TypeScript storefront and administrative workspace. It demonstrates
+service-owned data, stock concurrency, backend-authoritative prices and durable
+checkout recovery across independent services.
 
-## Current state
+This is a local engineering project, not a production deployment. Payments use
+**Stripe Test Mode only**. The [release review](docs/public-release.md) separates
+current checks, historical evidence and remaining owner actions.
 
-The backend is feature-complete for the first frontend journey: register/login,
-browse Catalog, manage an owned Cart, initialize checkout using authoritative
-backend prices, confirm a Stripe test payment, and read owned purchase state.
-An original React/TypeScript frontend now implements customer and administrative
-screens against that contract. [Browser validation](docs/full-product-e2e.md) covers
-customer/admin flows with the real local backend, a simulated-provider resilience
-journey and a verified real Stripe sandbox purchase in a visible browser.
-Headless Stripe confirmation was not rerun after the SDK lifecycle correction.
-This is a locally verified backend, not a public production deployment.
+## Implemented scope
 
-The backend public API is frozen for frontend implementation, subject only to bug fixes or explicitly reviewed contract changes.
-
-The [frontend API contract](docs/frontend-api-contract.md) is the starting point
-for frontend work: exact routes, DTOs, pagination, ownership, errors, authentication,
-Stripe client-secret handling, status polling and current limitations.
-
-| Application | Implemented responsibility |
+| Component | Responsibility |
 | --- | --- |
-| API Gateway | Explicit public routes, JWT validation, body/time limits and correlation |
-| Identity | Registration/login, signed access JWTs, refresh rotation/reuse protection, logout, machine identity |
-| Catalog | Category/Product CRUD and deterministic bounded pagination |
-| Inventory | Stock adjustments, locked reservations, release/commit and replay protection |
-| Cart | Customer-owned quantities, bounded distinct lines and idempotent purchased-quantity consumption |
-| Checkout | Durable initiation, compensation boundaries and payment-success forward fulfillment |
-| Order | Immutable commercial snapshots, owner reads and local order cancellation |
-| Payment | Payment attempts, Stripe test integration, verified webhooks and transactional success outbox |
-| Notification | Durable completion-event receipt and retryable SMTP order confirmations |
+| Frontend | Catalog browsing, account forms, owned Cart/Checkout, Stripe Elements, ADMIN Catalog and Inventory screens |
+| API Gateway | Explicit versioned routes, JWT validation, request limits and correlation |
+| Identity | Registration/login, signed access JWTs, refresh rotation/reuse detection, logout and machine identities |
+| Catalog | Product/Category CRUD, deterministic pagination and category filtering |
+| Inventory | Stock initialization/adjustment, locked reservations, release/commit and replay protection |
+| Cart | Customer-owned quantities and idempotent purchased-quantity consumption |
+| Checkout | Durable initiation, pre-payment compensation and forward fulfillment after verified payment |
+| Order | Immutable commercial snapshots, owned reads and local cancellation |
+| Payment | Stripe PaymentIntents, signed webhook processing and transactional success outbox |
+| Notification | Durable completion-event receipt and retryable SMTP confirmation through local Mailpit |
 
-Each of the eight business services owns its PostgreSQL database and Flyway
-migrations; Gateway has no database. Services communicate through HTTP contracts,
-with separate customer JWT and scoped OAuth2 machine identities. No service queries
-another service's database. Catalog owns prices; Inventory owns stock. Payment
-success and notification delivery use independent service-owned transactional
-outboxes, without distributed transactions or a broker.
+The UI uses real API contracts and original CSS artwork labeled as unavailable
+product imagery. It does not invent reviews, discounts, shipping or product photos.
 
-## Build and verification
+## Architecture and engineering decisions
 
-Use Java 21 and a running Docker engine for the real PostgreSQL/Testcontainers
-suite. The Maven Wrapper downloads Maven 3.10.0; global Maven is not required.
-No production secrets or independently running applications are needed by Maven.
-
-Windows PowerShell:
-
-```powershell
-.\mvnw.cmd validate
-.\mvnw.cmd clean verify
-git diff --check
+```mermaid
+flowchart LR
+    browser[React browser] --> gateway[API Gateway]
+    gateway --> services[Identity / Catalog / Inventory / Cart / Checkout / Order / Payment]
+    services --> databases[(Eight service-owned PostgreSQL databases)]
+    services --> notification[Notification]
+    notification --> databases
+    notification --> mail[Mailpit SMTP]
+    services --> stripe[Stripe test API]
+    stripe -->|signed webhook / direct Payment ingress| services
+    services -->|Actuator| prometheus[Prometheus]
+    notification --> prometheus
+    prometheus --> grafana[Grafana]
 ```
 
-Unix/macOS/Linux:
+The diagram groups services for readability; the [architecture document](docs/architecture.md)
+shows actual service connections. No service queries another service's database.
 
-```sh
-./mvnw validate
-./mvnw clean verify
-git diff --check
-```
+- **Stock consistency:** PostgreSQL row locks serialize changes to an Inventory
+  item. Reservation identities prevent replayed operations from committing stock twice.
+- **Payment identity:** Checkout persists one plan and reuses its IDs. Stripe
+  initialization uses an attempt-derived idempotency key and never replaces a linked Intent.
+- **Durable fulfillment:** verified success, webhook ledger and Payment outbox
+  commit together. Leased delivery resumes idempotent Inventory/Order/Cart steps
+  after temporary failures. This is eventual consistency, not a distributed transaction.
+- **Authorization:** customer JWTs and scoped machine tokens serve different
+  purposes. Services enforce ownership, including for ADMIN; frontend guards are UX.
 
-Tests cover domain behavior, real PostgreSQL/Flyway persistence, concurrency,
-transaction rollback, HTTP contracts, ownership and JWT/JWKS security. Required
-infrastructure tests fail rather than silently skip when Docker is unavailable.
-Manual Stripe sandbox E2E is separate from normal Maven verification.
+See [ADRs](docs/decisions/), [service security](docs/service-security.md) and the
+[frontend API contract](docs/frontend-api-contract.md) for tradeoffs and exact contracts.
 
-The [CI workflow](docs/ci.md) runs the full reactor and Compose configuration
-validation on Java 21. Dependabot proposes dependency/action updates. This private
-repository has no GitHub Code Security entitlement, so CodeQL and Dependency Review
-are not claimed as active gates.
+## Stack
 
-## Local runtime
+Java 21, Maven Wrapper (Maven 3.10.0), Spring Boot 4.1.2, Spring Security,
+Spring Cloud Gateway, PostgreSQL 17, JPA/JDBC, Flyway and Testcontainers.
+The frontend uses React 19, TypeScript strict mode, Vite, Tailwind CSS 4,
+TanStack Query, Stripe Elements, Vitest and Playwright. Docker Compose provides
+local runtime infrastructure; GitHub Actions provides CI, not deployment.
+Versions and integrity pins are authoritative in the POMs, lockfile and Compose.
 
-Follow [local setup](docs/local-runtime.md) to prepare ignored environment values
-and external Identity signing keys, then build/start the root Compose stack.
-Never commit `.env`, keys, tokens, logs or generated `.local` reports.
+## Local setup
+
+Prerequisites: Git, Docker Desktop with Linux containers (or Docker Engine),
+Compose v2.20+, Node 22.12+ and npm. Java 21 is needed for host Maven verification;
+Docker image builds supply their own JDK. No global Maven or PostgreSQL is needed.
+The complete [setup guide](docs/local-runtime.md) covers private secrets, key
+generation, authorized local ADMIN provisioning, Stripe forwarding and troubleshooting.
+
+From a fresh clone, in Windows PowerShell:
 
 ```powershell
+git clone https://github.com/Bogdan1216/CommerceCore.git
+cd CommerceCore
+Copy-Item .env.example .env
+# Replace all password/client-secret placeholders privately before continuing.
+powershell -NoProfile -ExecutionPolicy Bypass -File .\infrastructure\local\generate-identity-keys.ps1
 docker compose config --quiet
 docker compose build
 docker compose up -d --wait --wait-timeout 300
+docker compose ps
+cd frontend
+npm.cmd ci
+npm.cmd run dev
 ```
 
-The local stack has 13 containers: nine applications, PostgreSQL, Mailpit,
-Prometheus and Grafana. Gateway defaults to loopback port 8087. Payment's separate
-loopback ingress supports signature-verified Stripe webhooks. Monitoring and
-Mailpit are development/operator tools, not public customer APIs.
+Open **http://127.0.0.1:5173**. Gateway is on **http://localhost:8087**.
+On Unix use `npm`, `./mvnw`, and the documented OpenSSL key-generation alternative.
+Do not overwrite existing `.env` or keys. A fresh database has no demo products
+or ADMIN account; follow the operator setup before preparing a purchase.
 
-- [Architecture and decisions](docs/architecture.md)
-- [Frontend API contract](docs/frontend-api-contract.md)
-- [Runtime setup and limits](docs/local-runtime.md)
-- [Order confirmations and delivery guarantees](docs/notifications.md)
-- [Service security](docs/service-security.md)
-- [Observability](docs/observability.md)
-- [Deterministic system E2E/resilience gate](docs/system-testing.md)
-- [Performance/security tooling and measured limitations](docs/performance-security.md)
-- [Optional real Stripe sandbox verification](docs/stripe-sandbox-e2e.md)
+Stripe configuration is optional for catalog/account/cart exploration, required
+for payment. Configure server `sk_test_`/webhook values privately and only the
+public `pk_test_` value in ignored `frontend/.env.local`. Follow the
+[Stripe setup](docs/local-runtime.md#stripe-and-trust-limits); never use live keys.
 
-The explicit local system gate verifies 20 end-to-end/recovery scenarios using an
-isolated Compose project and provider protocol fixture. The security profile checks
-256 controls; k6 tooling provides bounded performance characterization. These
-operator gates run separately from PR/Maven tests. Existing measured high-concurrency
-regressions remain disclosed; local success is not a production capacity guarantee.
+Stop Vite with Ctrl+C. From the repository root, `docker compose stop` preserves
+containers and volumes. `docker compose down` preserves named volumes but loses
+Mailpit's ephemeral inbox. Do not use volume-deleting commands for normal shutdown.
 
-## Next milestones
+## Verification
 
-1. Review deployment-specific browser security and normal operator ADMIN setup;
-   local isolated ADMIN and successful Visa sandbox journeys are now verified.
-2. Extend provider-specific verification for decline/3DS requirements when needed.
-3. Complete deployment-specific public-release hardening: TLS/ingress, abuse
-   controls, key/secret rotation, retention/backups and email delivery operations.
+```powershell
+# Repository root; Docker must be working for Testcontainers.
+.\mvnw.cmd --batch-mode --no-transfer-progress clean verify
+git diff --check
 
-Redis, Kafka and distributed tracing are conditional on demonstrated workload or
-operational requirements. Search, shipping, tax, refunds, payment retry and
-coordinated checkout cancellation are not implemented or promised by this freeze.
+# Frontend directory; no backend required for these controlled checks.
+npm.cmd run typecheck
+npm.cmd run typecheck:e2e
+npm.cmd run format:check
+npm.cmd test
+npm.cmd run test:security
+npm.cmd run build
+npx.cmd playwright install chromium
+npm.cmd run test:browser -- --project=chromium-desktop
+```
 
-## Engineering approach
+Backend tests cover PostgreSQL/Flyway, constraints, concurrency, security and
+recovery; missing infrastructure fails instead of silently skipping. Frontend
+unit/component and controlled browser tests use explicit fixtures. There is no
+configured ESLint gate; TypeScript and Prettier are the configured static checks.
 
-Prioritize correctness, clarity, maintainability and meaningful tests. Keep
-transactions local, protect invariants with database constraints, expose controlled
-domain operations, and add infrastructure only for a concrete need. See
-[AGENTS.md](AGENTS.md) and the historical [ADRs](docs/decisions/).
+The [CI guide](docs/ci.md) describes both backend and frontend jobs. Separate
+[system tests](docs/system-testing.md) use real services with a simulated external
+provider. [Browser integration](docs/full-product-e2e.md) distinguishes controlled
+UI, real-backend and real Stripe sandbox results. No ordinary PR needs Stripe keys.
+Historical test counts are not fresh validation: see the dated [release review](docs/public-release.md).
 
-`services/` contains backend applications; `infrastructure/` contains runtime and
-verification tooling; `docs/` contains contracts and decisions; `frontend/` is
-the React/TypeScript application.
+## Observability and demonstration
+
+Compose includes **Mailpit :8025**, **Prometheus :9090** and **Grafana :3000** on
+loopback. Grafana uses private local credentials. Monitoring can be stopped
+independently; application behavior does not depend on it. Structured logs,
+correlation and metrics are implemented; distributed tracing is not.
+
+Use the [five-minute demo and interview guide](docs/demo.md). It lists genuine
+screens to capture with synthetic data; no screenshots or mockups are claimed as
+runtime proof. See [observability](docs/observability.md) and measured
+[performance/security limits](docs/performance-security.md).
+
+## Known limitations
+
+- No shipping, tax, refunds, account order-history listing, search, variants or analytics.
+- Order cancellation is local; it does not coordinate Checkout, Stripe or Inventory.
+- Payment retry, reservation expiry and automatic operator redrive of exhausted
+  outboxes are not implemented. Pending is not proof of payment success or failure.
+- SMTP acknowledgement ambiguity can duplicate a physical email. Logical event
+  deduplication does not promise exactly-once external delivery.
+- Browser auth is memory-only: reload requires login. No public ADMIN registration
+  or role-assignment endpoint exists.
+- TLS/ingress, abuse controls, deployment CSP, secret rotation, backup/retention and
+  real email delivery need deployment-specific work. Local HTTP is not production security.
+- Redis, Kafka and tracing are deferred until a concrete need exists. Local load
+  observations are not capacity or uptime guarantees.
+
+## Repository and licensing
+
+`services/` contains nine applications; `frontend/` contains the UI and browser
+tests; `infrastructure/` contains runtime and verification tooling; `docs/` contains
+contracts, decisions and operational guides.
+
+No application license has been selected by the owner. Public visibility alone
+does not make this application open source. Third-party dependencies retain their
+own terms; the vendored Wrapper's [license and notices](third-party/maven-wrapper/)
+apply only to that component. See the [license review](docs/public-release.md#licenses-and-assets).
+Never commit `.env`, signing keys, credentials or `.local` evidence.

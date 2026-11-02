@@ -8,8 +8,8 @@ services. Each of the eight business services owns PostgreSQL
 persistence and Flyway migrations, with real PostgreSQL Testcontainers tests.
 Checkout, Identity and Notification use explicit JDBC transactions; Catalog,
 Inventory, Cart, Order and Payment use JPA. Gateway has no database.
-Root Compose now provisions the current backend locally; frontend and production
-deployment remain future work. The sections
+Root Compose provisions the backend locally; a React/TypeScript frontend runs
+separately through Vite. Public production deployment remains future work. The sections
 below distinguish implemented capabilities from planned architecture and constraints.
 
 The architecture supports the project's portfolio and learning objective of
@@ -27,6 +27,27 @@ demonstrating distributed-systems engineering. Accepted decisions are recorded i
 [ADR 0012](decisions/0012-reliable-order-confirmations.md).
 
 ## Implemented components
+
+### Browser frontend
+
+`frontend/` implements storefront, account, owned Cart/Checkout and ADMIN Catalog
+and Inventory screens. Its same-origin `/api/v1` client uses the local Vite proxy
+to Gateway; it never accesses service databases or internal service endpoints.
+Production hosting needs a reviewed HTTPS asset/API origin, not a public Vite server.
+
+Access/refresh credentials live in memory; reload requires login. Owner-keyed
+sessionStorage contains only Cart/Checkout references for recovery, not tokens
+or Stripe client secrets. Server-side role and ownership checks remain authoritative.
+Lossless decimal handling preserves backend prices; the browser never supplies
+authoritative purchase totals. Original CSS placeholders avoid invented product imagery.
+
+Checkout uses one persisted initiation key, then Stripe Elements for confirmation.
+The UI polls owned Checkout/Payment/Order reads with bounded backoff; confirmation
+submission is not completion. An owned failed-initiation conflict can expose a
+reference for lookup, but replacement requires explicit, freshly verified
+`restartAllowed` permission. Unknown payment outcomes retain their existing key.
+See the [frontend contract](frontend-api-contract.md),
+[browser evidence](full-product-e2e.md) and [frontend README](../frontend/README.md).
 
 ### API Gateway
 
@@ -304,8 +325,9 @@ only the external gateway, with no live Stripe dependency. They verify transacti
 boundaries, rollback, recovery, duplicate processing, and actual row-lock contention.
 See ADR 0005 for the finite provider idempotency window and manual reconciliation
 requirement for older ambiguous outcomes. Hibernate DDL and Open EntityManager in
-View stay disabled; smoke tests remain Docker-free. Frontend collection, refunds,
-and automated provider reconciliation remain future work. Checkout-linked verified
+View stay disabled; smoke tests remain Docker-free. Stripe Elements collection is
+implemented in the frontend; refunds and automated provider reconciliation remain
+future work. Checkout-linked verified
 success now also inserts a deterministic outbox event atomically with payment
 status and the Stripe ledger. Payment V6 creates `payment.payment_outbox` and
 backfills existing checkout-linked SUCCEEDED attempts.
@@ -390,12 +412,12 @@ See [notifications](notifications.md) and [ADR 0012](decisions/0012-reliable-ord
 
 The nine applications and eight owned databases below are implemented. Arrows
 from Gateway indicate public routing, not the complete checkout dependency graph.
-React is the next milestone. Persistence nodes denote logical ownership on the
+The React client uses Gateway. Persistence nodes denote logical ownership on the
 local PostgreSQL server, not eight separate physical servers.
 
 ```mermaid
 flowchart TB
-    client[HTTP client / future React] --> gateway[API Gateway]
+    client[Browser / React] --> gateway[API Gateway]
     gateway --> identity[Identity Service]
     gateway --> catalog[Catalog Service]
     gateway --> inventory[Inventory Service]
@@ -600,8 +622,10 @@ It also records the local transaction and replay boundaries without introducing
 a shared abstraction. Expected public errors use explicit service-owned codes;
 Inventory's existing machine-consumed codes remain unchanged.
 
-The next sequence is React/TypeScript, full-product/browser E2E verification, then
-public-release hardening. Browser credential storage/cookies, CSRF, CORS origins
-and Stripe.js UX require frontend review. TLS/ingress, abuse controls, retention,
-backups and operational recovery require deployment review. No additional backend
-feature milestone is required for the defined first frontend journey.
+React/TypeScript and browser integration are implemented, with dated verification
+evidence in the linked reports. The frontend uses memory-only bearer credentials,
+no authentication cookies and same-origin development proxying. TLS/ingress,
+deployment origins/CSP, abuse controls, retention, backups and operational recovery
+still require deployment review. See the [public release review](public-release.md)
+for current evidence and blockers. No additional backend feature milestone is
+required for the defined first frontend journey.

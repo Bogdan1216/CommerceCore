@@ -2,8 +2,9 @@
 
 The backend public API is frozen for frontend implementation, subject only to bug fixes or explicitly reviewed contract changes.
 
-This document describes implemented behavior. The next milestone is React/TypeScript;
-browser integration and public deployment have not been implemented or certified.
+This document describes implemented behavior. The React/TypeScript frontend and
+browser integration now exist; dated results and limitations are in
+[the browser report](full-product-e2e.md). Public deployment is not certified.
 Use Gateway (`http://localhost:8087` by default) for customer/admin API calls.
 Do not call individual services or `/internal/**` from the browser.
 
@@ -323,7 +324,7 @@ and owned status reads, logout and refresh. A frontend must retain its Cart,
 Checkout, Order and Payment UUIDs; account history/current-cart discovery, payment
 retry, coordinated cancellation and refunds are outside this API.
 No additional backend endpoint is required for that defined first frontend journey.
-React implementation is followed by browser/full-product E2E verification, then
-public-release hardening. TLS/ingress, abuse controls, deployment origins, key and
+React and browser/full-product E2E are implemented; the release review distinguishes
+historical results from current checks. TLS/ingress, abuse controls, deployment origins, key and
 secret rotation, retention/backups and real email delivery need deployment-specific
 review. Redis, Kafka and distributed tracing remain conditional requirements.
