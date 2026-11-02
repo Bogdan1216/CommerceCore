@@ -1,6 +1,14 @@
 import { isLosslessNumber, LosslessNumber, parse, stringify } from 'lossless-json';
 
-const decimalFields = new Set(['price', 'amount', 'totalAmount', 'unitPrice', 'lineTotal']);
+const decimalFields = new Set([
+  'price',
+  'amount',
+  'totalAmount',
+  'unitPrice',
+  'lineTotal',
+  'minPrice',
+  'maxPrice',
+]);
 
 export function decodeJson(text: string): unknown {
   return parse(text, (key, value: unknown) => {

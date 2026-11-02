@@ -35,7 +35,7 @@ Do not call individual services or `/internal/**` from the browser.
 
 ## Gateway inventory
 
-There are **33 application method/path contracts** below: 32 business operations
+There are **34 application method/path contracts** below: 33 business operations
 and one JWKS endpoint. Gateway's own `GET /actuator/health` and
 `GET /actuator/prometheus` are two additional operational endpoints, not frontend
 business APIs. Route predicates may match wider path patterns; that does not create
@@ -69,6 +69,7 @@ anonymous; Catalog writes and all public Inventory operations require ADMIN.
 | POST | `/api/v1/products` | ADMIN | ProductInput | 201 Product |
 | PUT | `/api/v1/products/{id}` | ADMIN | UUID, ProductInput | 200 Product |
 | DELETE | `/api/v1/products/{id}` | ADMIN | UUID | 204, no body |
+| POST | `/api/v1/catalog-assistant/messages` | Customer | Message and bounded shopping context | 200 ShoppingReply |
 | POST | `/api/v1/carts` | Customer | No body or `{}` | 201 Cart |
 | GET | `/api/v1/carts/{cartId}` | Owner | UUID | 200 Cart |
 | POST | `/api/v1/carts/{cartId}/items` | Owner | AddCartItem | 200 Cart |
@@ -128,6 +129,12 @@ CORS is approved. Same-origin development can use a frontend dev-server proxy;
 the concrete browser configuration belongs to the frontend milestone.
 
 ## Catalog and pagination
+
+The read-only AI assistant is an additional authenticated Catalog operation, not an
+ADMIN product mutation. See the [assistant contract](shopping-assistant.md#contract)
+for its bounded context, product projections, safe AI errors and setup. Gateway
+limits this operation to 12 POSTs/minute/connection IP. Empty results are 200;
+provider unavailability is explicit and never masquerades as an AI result.
 
 `CategoryInput = {name: string, slug: string}`: nonblank; HTTP limits 120 and 140
 characters respectively. Slug is unique and preserved exactly.

@@ -9,6 +9,9 @@ import com.commercecore.catalog.application.InvalidCategoryInputException;
 import com.commercecore.catalog.application.InvalidProductInputException;
 import com.commercecore.catalog.application.InvalidPaginationException;
 import com.commercecore.catalog.application.ProductNotFoundException;
+import com.commercecore.catalog.application.ShoppingAssistantException;
+import com.commercecore.catalog.application.ShoppingAssistantException.Reason;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -22,6 +25,26 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    @ExceptionHandler(ShoppingAssistantException.class)
+    public ResponseEntity<ProblemDetail> handleShoppingAssistant(ShoppingAssistantException exception) {
+        HttpStatus status = switch (exception.getReason()) {
+            case INVALID_INPUT -> HttpStatus.BAD_REQUEST;
+            case UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
+            case INVALID_OUTPUT -> HttpStatus.BAD_GATEWAY;
+            case BUSY -> HttpStatus.TOO_MANY_REQUESTS;
+        };
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status,
+                exception.getReason() == Reason.INVALID_INPUT
+                        ? "Use a nonblank message up to 1000 characters and bounded shopping context; reset after eight turns."
+                        : "The shopping assistant is temporarily unavailable. You can continue browsing the catalog.");
+        problem.setTitle("Shopping assistant request");
+        problem.setProperty("code", "AI_" + exception.getReason().name());
+        var response = ResponseEntity.status(status).cacheControl(CacheControl.noStore());
+        if (status == HttpStatus.TOO_MANY_REQUESTS) response.header("Retry-After", "12");
+        return response.body(problem);
+    }
 
     @ExceptionHandler(CategoryInUseException.class)
     public ProblemDetail handleCategoryInUse() {
@@ -43,6 +66,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (exception.getBindingResult().getTarget() instanceof ShoppingAssistantController.Message) {
+            ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                    "Message must be nonblank and at most 1000 characters.");
+            problem.setProperty("code", "AI_INVALID_INPUT");
+            return handleExceptionInternal(exception, problem, headers, status, request);
+        }
         if (exception.getBindingResult().getTarget() instanceof CreateProductRequest
                 || exception.getBindingResult().getTarget() instanceof UpdateProductRequest) {
             ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,

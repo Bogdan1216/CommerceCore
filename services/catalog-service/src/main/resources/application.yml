@@ -30,6 +30,10 @@ management:
         include: health,prometheus
 
 commercecore:
+  ai:
+    enabled: ${CATALOG_AI_ENABLED:false}
+    api-key: ${OPENAI_API_KEY:}
+    model: ${CATALOG_AI_MODEL:gpt-6-luna}
   security:
     issuer: ${IDENTITY_ISSUER:http://localhost:8086}
     jwks-uri: ${IDENTITY_JWKS_URI:http://localhost:8086/.well-known/jwks.json}

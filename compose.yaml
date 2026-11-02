@@ -110,6 +110,9 @@ services:
       CATALOG_DB_URL: jdbc:postgresql://postgres:5432/commercecore_catalog
       CATALOG_DB_USERNAME: catalog_user
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env}
+      CATALOG_AI_ENABLED: ${CATALOG_AI_ENABLED:-false}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      CATALOG_AI_MODEL: ${CATALOG_AI_MODEL:-gpt-6-luna}
 
   inventory-service:
     <<: *application
