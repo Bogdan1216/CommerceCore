@@ -182,10 +182,10 @@ The storefront includes a compact RO/EN shopping panel using the real Catalog
 assistant API. It requires customer sign-in, retains at most eight turns in memory,
 renders Catalog facts as text, links to existing product pages, and clears on reset,
 logout/account switch or refresh. It never mutates commercial state. Messages and
-bounded preferences are sent to OpenAI through Catalog, with the provider key kept
+bounded preferences are sent to Google Gemini through Catalog, with the provider key kept
 exclusively on the backend. See [setup, contract, limits and demo](../docs/shopping-assistant.md).
 Real Gateway/Catalog/PostgreSQL browser coverage uses controlled Identity issuance
-and model interpretation; services still validate real signed JWTs. Real OpenAI
+and model interpretation; services still validate real signed JWTs. Real Google Gemini
 evaluation remains blocked until credentials are available. Enter sends, Shift+Enter
 adds a line, and reset restores input focus. Empty refinements and comparisons retain
 the last recommendation list's ordinal references.

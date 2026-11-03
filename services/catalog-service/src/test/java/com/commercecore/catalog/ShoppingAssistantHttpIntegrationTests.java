@@ -11,7 +11,7 @@ import java.util.UUID;
 
 import com.commercecore.catalog.application.ShoppingConversation;
 import com.commercecore.catalog.application.ShoppingIntent;
-import com.commercecore.catalog.infrastructure.ai.OpenAiShoppingInterpreter;
+import com.commercecore.catalog.infrastructure.ai.GeminiShoppingInterpreter;
 import com.commercecore.catalog.infrastructure.persistence.Category;
 import com.commercecore.catalog.infrastructure.persistence.CategoryRepository;
 import com.commercecore.catalog.infrastructure.persistence.Product;
@@ -49,7 +49,7 @@ class ShoppingAssistantHttpIntegrationTests {
     static void identity(DynamicPropertyRegistry registry) { TestIdentity.configure(registry); }
 
     @MockitoBean
-    private OpenAiShoppingInterpreter interpreter;
+    private GeminiShoppingInterpreter interpreter;
 
     private final int port;
     private final ProductRepository products;

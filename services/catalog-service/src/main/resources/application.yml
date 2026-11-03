@@ -32,8 +32,9 @@ management:
 commercecore:
   ai:
     enabled: ${CATALOG_AI_ENABLED:false}
-    api-key: ${OPENAI_API_KEY:}
-    model: ${CATALOG_AI_MODEL:gpt-6-luna}
+    api-key: ${GEMINI_API_KEY:}
+    model: ${CATALOG_AI_MODEL:gemini-3.1-flash-lite}
+    endpoint: ${CATALOG_AI_ENDPOINT:https://generativelanguage.googleapis.com/v1beta/openai/chat/completions}
     timeout: ${CATALOG_AI_TIMEOUT:PT12S}
   security:
     issuer: ${IDENTITY_ISSUER:http://localhost:8086}

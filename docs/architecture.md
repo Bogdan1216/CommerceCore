@@ -103,7 +103,7 @@ Identity signing and refresh behavior are unchanged. See the
 ### Catalog Service
 
 Catalog also owns the optional, authenticated shopping-assistant message endpoint.
-One OpenAI structured-intent call precedes a bounded read-only Catalog query;
+One Google Gemini structured-intent call precedes a bounded read-only Catalog query;
 Java owns price/currency enforcement and factual replies. Provider HTTP never runs
 inside a database transaction. A session-memory storefront panel sends bounded
 untrusted preferences, not private customer records or full transcripts. Gateway

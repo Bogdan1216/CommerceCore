@@ -17,6 +17,7 @@ const secrets = Object.fromEntries(
         'SMTP_PASSWORD',
         'GITHUB_TOKEN',
         'OPENAI_API_KEY',
+        'GEMINI_API_KEY',
     ].map((name, index) => [name, `SYNTHETIC_FORBIDDEN_BUILD_VALUE_${index}_7a841c392bd6`]),
 );
 const environment = { ...process.env, ...secrets, VITE_STRIPE_PUBLISHABLE_KEY: publicKey };

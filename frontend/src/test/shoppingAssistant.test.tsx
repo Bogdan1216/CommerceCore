@@ -111,6 +111,9 @@ it('requires sign-in without sending an anonymous provider request', async () =>
   expect(screen.getByRole('link', { name: /sign in to use/i })).toHaveAttribute('href', '/account');
   expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
   expect(ask).not.toHaveBeenCalled();
+  expect(
+    screen.getByText(/Messages and shopping preferences are sent to Google Gemini/),
+  ).toBeInTheDocument();
 });
 
 it('renders grounded cards as safe text, navigates to real product details and sends bounded follow-up context', async () => {

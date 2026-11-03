@@ -151,12 +151,13 @@ runtime proof. See [observability](docs/observability.md) and measured
 
 ## Known limitations
 
-The optional [shopping assistant](docs/shopping-assistant.md) uses OpenAI to interpret
+The optional [shopping assistant](docs/shopping-assistant.md) uses Google Gemini to interpret
 RO/EN requests, then returns real Catalog facts with Java-enforced price limits.
 Its storefront panel supports bounded follow-ups and factual comparisons. It is
-disabled by default. PostgreSQL and controlled-provider browser integration are
-verified; real-model conversational quality remains blocked by missing development
-credentials. No simulated-provider result is presented as real OpenAI evidence.
+disabled by default. Earlier PostgreSQL and controlled-provider browser integration
+passed; this migration's PostgreSQL rerun is blocked by unavailable Docker.
+Real-model conversational quality remains blocked by missing development
+credentials. No simulated-provider result is presented as real Google Gemini evidence.
 
 - No shipping, tax, refunds, account order-history listing, general text-search API, variants or analytics.
 - Order cancellation is local; it does not coordinate Checkout, Stripe or Inventory.
