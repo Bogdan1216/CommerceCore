@@ -111,8 +111,9 @@ services:
       CATALOG_DB_USERNAME: catalog_user
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env}
       CATALOG_AI_ENABLED: ${CATALOG_AI_ENABLED:-false}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      CATALOG_AI_MODEL: ${CATALOG_AI_MODEL:-gpt-6-luna}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      CATALOG_AI_MODEL: ${CATALOG_AI_MODEL:-gemini-3.1-flash-lite}
+      CATALOG_AI_ENDPOINT: ${CATALOG_AI_ENDPOINT:-https://generativelanguage.googleapis.com/v1beta/openai/chat/completions}
       CATALOG_AI_TIMEOUT: ${CATALOG_AI_TIMEOUT:-PT12S}
 
   inventory-service:

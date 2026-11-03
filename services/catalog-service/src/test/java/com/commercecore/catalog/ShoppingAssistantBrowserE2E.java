@@ -12,7 +12,7 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import com.commercecore.catalog.application.ShoppingIntent;
-import com.commercecore.catalog.infrastructure.ai.OpenAiShoppingInterpreter;
+import com.commercecore.catalog.infrastructure.ai.GeminiShoppingInterpreter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,7 +46,7 @@ class ShoppingAssistantBrowserE2E {
     static void identity(DynamicPropertyRegistry registry) { TestIdentity.configure(registry); }
 
     @MockitoBean
-    private OpenAiShoppingInterpreter interpreter;
+    private GeminiShoppingInterpreter interpreter;
 
     private final int catalogPort;
     private final ObjectMapper json;

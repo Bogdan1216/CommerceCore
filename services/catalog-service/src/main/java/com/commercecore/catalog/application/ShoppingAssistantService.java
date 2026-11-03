@@ -9,7 +9,7 @@ import java.util.stream.Stream;
 
 import com.commercecore.catalog.application.ShoppingAssistantException.Reason;
 import com.commercecore.catalog.application.ShoppingConversation.Filters;
-import com.commercecore.catalog.infrastructure.ai.OpenAiShoppingInterpreter;
+import com.commercecore.catalog.infrastructure.ai.GeminiShoppingInterpreter;
 import com.commercecore.catalog.infrastructure.persistence.ProductDiscoveryRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -23,11 +23,11 @@ public class ShoppingAssistantService {
     // Independent guard for common explicit ceilings, not a substitute for language interpretation.
     private static final Pattern CEILING = Pattern.compile(
             "(?iu)\\b(?:under|below|maximum|max(?:im)?|sub|până la|pana la|cel mult|buget(?: de)?|budget(?: of)?)\\s*[:=]?\\s*([$€])?\\s*(\\d{1,15}(?:[.,]\\d{1,4})?)\\s*(RON|lei|EUR|USD)?\\b");
-    private final OpenAiShoppingInterpreter interpreter;
+    private final GeminiShoppingInterpreter interpreter;
     private final ProductDiscoveryRepository products;
     private final MeterRegistry meters;
 
-    public ShoppingAssistantService(OpenAiShoppingInterpreter interpreter, ProductDiscoveryRepository products, MeterRegistry meters) {
+    public ShoppingAssistantService(GeminiShoppingInterpreter interpreter, ProductDiscoveryRepository products, MeterRegistry meters) {
         this.interpreter = interpreter;
         this.products = products;
         this.meters = meters;

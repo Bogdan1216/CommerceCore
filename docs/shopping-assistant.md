@@ -1,27 +1,89 @@
 # Catalog shopping assistant
 
 The storefront's compact **Shopping assistant** interprets Romanian and English
-shopping requests with OpenAI. It is an optional, read-only Catalog feature,
+shopping requests with Google Gemini. It is an optional, read-only Catalog feature,
 not an agent that can purchase, change stock or access another service's database.
 Ordinary catalog browsing and checkout do not depend on its availability.
 
 ## Setup
 
-In the ignored root `.env`, set `CATALOG_AI_ENABLED=true` and `OPENAI_API_KEY`
-privately. Never put the key in `VITE_*`, Git, screenshots or command output.
-Compose forwards these variables only to Catalog. Leave the feature disabled to
-run CommerceCore without provider credentials. Recreate Catalog after configuration
-changes; do not print `docker compose config` with secrets expanded.
+The single provider is Google Gemini using its OpenAI-compatible **Chat Completions**
+endpoint. The previous OpenAI integration used **Responses**, so changing only the
+base URL would not work. The adapter now sends `messages`, `response_format.json_schema`,
+`max_tokens` and `reasoning_effort`, then validates `choices[].message.content` and
+`finish_reason`. There is no provider registry, SDK dependency or fallback.
+See Google's [compatibility guide](https://aistudio.google.com/docs/openai) and
+[structured-output schema support](https://aistudio.google.com/docs/structured-output).
+Java still rejects unsupported fields, incomplete/refused output and invalid intent.
 
-`CATALOG_AI_MODEL` defaults to **gpt-6-luna**, using the official
-[Responses API](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses)
-with strict JSON Schema, `store: false`, no tools and reasoning effort `none`.
-The [model reference](https://developers.openai.com/api/docs/models/gpt-6-luna)
-documents Structured Outputs support. Changing the model requires verifying that
-it supports this exact request contract; no automatic model fallback is attempted.
-No SDK or other dependency was added: Java 21 HTTP and the existing Jackson are used.
-`CATALOG_AI_TIMEOUT` defaults to `PT12S`; values must be positive and at most
-`PT20S`. The limit covers headers and the complete body, not just connection setup.
+### Free Tier prerequisites and privacy
+
+Checked **2026-11-03**: Google's [pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite)
+lists free input/output for `gemini-3.1-flash-lite`. A key alone does not prove a free
+project: an existing billed project can charge for the same model. No billing,
+upgrade or paid fallback is activated by CommerceCore. Keep AI disabled until the
+owner verifies the project tier and regional eligibility in AI Studio.
+
+Google's [terms](https://aistudio.google.com/docs/terms) require Paid Services when
+making API clients available to users in the EEA, Switzerland or UK, including Romania.
+The Free Tier listing therefore does not authorize a free Romanian customer deployment.
+Unpaid content may be used for product improvement and human review; EEA/Swiss/UK
+data-handling exceptions apply even to unpaid quota. Use synthetic shopping text;
+never send sensitive, confidential or personal information. Zero retention is not claimed.
+
+### Local configuration
+
+Use an eligible project in [Google AI Studio](https://aistudio.google.com/api-keys)
+and create its API key without enabling/linking paid billing. Edit the existing ignored
+root `.env` privately; do not overwrite existing credentials or put this key in
+`VITE_*`, React, Git, screenshots, logs or chat. Only Catalog receives it.
+
+```dotenv
+CATALOG_AI_ENABLED=false
+GEMINI_API_KEY=
+CATALOG_AI_MODEL=gemini-3.1-flash-lite
+CATALOG_AI_ENDPOINT=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+CATALOG_AI_TIMEOUT=PT12S
+```
+
+After eligibility and the key are configured privately, set `CATALOG_AI_ENABLED=true`.
+Follow the normal [runtime prerequisites](local-runtime.md), then rebuild/recreate
+Catalog to load configuration. Do not print expanded Compose configuration.
+
+```powershell
+docker compose --env-file .env.example config --quiet
+docker compose up -d --build catalog-service
+# Start the existing frontend as documented in frontend/README.md.
+```
+
+The endpoint environment variable is a full URL, not a base URL. Production accepts
+only Google's HTTPS host and `/v1beta/openai/chat/completions` path, without credentials,
+query strings or fragments; loopback HTTP exists only in the package-private test seam.
+`OPENAI_API_KEY` is no longer read and must not be copied into `GEMINI_API_KEY`.
+`CATALOG_AI_TIMEOUT` is positive and at most `PT20S`, default `PT12S`, covering the
+complete response body. Missing/disabled credentials return safe unavailability;
+ordinary Catalog use does not require a provider key.
+
+### Model choice and limits
+
+The [default model](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite)
+supports structured output, with published limits of 1,048,576 input and 65,536 output
+tokens. CommerceCore uses much smaller bounds: one request, 1000 generation tokens
+(including thinking), minimal reasoning, a 64 KiB response and the existing timeout.
+An incomplete generation fails closed; it is not automatically retried with a larger budget.
+The existing two-concurrent-call and Gateway 12/minute peer limits remain in place.
+Provider [RPM/TPM/daily quotas](https://aistudio.google.com/docs/rate-limits) are project/model
+specific, visible in AI Studio and not guaranteed; the local limit does not promise
+that every request fits the provider quota. HTTP 429 produces safe unavailability,
+without retries or automatic billing activation.
+
+`gemini-2.5-flash` was not chosen as the new default: Google's
+[model notice](https://aistudio.google.com/docs/models/gemini-2.5-flash) marks it deprecated,
+limited to existing API users until December 1, 2026, then automatically routed to
+3.5 Flash-Lite at that model's rates. Do not use it for a new free setup. An explicitly
+configured legacy 2.5 model uses `reasoning_effort: none`; the default 3.1 model uses
+`minimal` because thinking cannot be disabled for Gemini 3. No model is selected by
+customer input, and no automatic migration/fallback is implemented.
 
 Sign in through the ordinary customer account flow. No ADMIN role is required.
 Gateway and Catalog both require a valid customer JWT for this feature.
@@ -59,9 +121,9 @@ existing 401/403 contract. Error details never include provider bodies or prompt
 
 One model call interprets the current message and bounded shopping preferences.
 It never supplies product records, SQL, tools, URLs, permissions or factual replies.
-Catalog descriptions, customer identity and credentials are not sent to OpenAI.
+Catalog descriptions, customer identity and credentials are not sent to Google Gemini.
 The message itself is sent: the UI warns against including personal/payment data.
-`store: false` is not a claim that the provider retains no operational data.
+Gemini data-use terms above apply; no unsupported Responses `store` flag is sent.
 
 Java validates the structured intent and queries Catalog with escaped LIKE
 predicates and fixed ordering (currency, price, UUID ascending). It enforces
@@ -148,19 +210,19 @@ busy responses remain distinguishable; no prompts, IDs or credentials become lab
 Focused backend tests:
 
 ```powershell
-.\mvnw.cmd -pl services/catalog-service "-Dtest=ShoppingAssistantServiceTests,OpenAiShoppingInterpreterTests,CatalogServiceApplicationTests" test
+.\mvnw.cmd -pl services/catalog-service "-Dtest=ShoppingAssistantServiceTests,GeminiShoppingInterpreterTests,CatalogServiceApplicationTests" test
 .\mvnw.cmd -pl services/api-gateway verify
 .\mvnw.cmd -pl services/catalog-service verify
 ```
 
 The first command tests isolated deterministic rules, real HTTP against a controlled
-provider fixture, and HTTP bootstrap. It does not prove PostgreSQL or OpenAI behavior.
+provider fixture, and HTTP bootstrap. It does not prove PostgreSQL or real Gemini behavior.
 `ShoppingAssistantHttpIntegrationTests` requires real PostgreSQL Testcontainers and
 Flyway, with only external interpretation controlled; it must fail rather than skip
 if Docker is absent. Frontend Vitest and controlled Playwright scenarios test UI
 contracts; mocked API responses are not full-stack proof.
 
-The final polish verification uses real PostgreSQL/Flyway and a real Gateway/Catalog
+The earlier polish verification used real PostgreSQL/Flyway and a real Gateway/Catalog
 browser journey at 375/768/1440px. Its Identity issuance and external model interpretation
 are explicitly controlled fixtures; both services perform normal JWT verification.
 The run seeds isolated products through the real ADMIN APIs and stops only its own
@@ -179,8 +241,11 @@ Objective criteria are eligibility, real identities/prices, bounded calls and co
 continuity. Human/model review must separately assess intent understanding, relevance,
 usefulness and natural communication; no subjective quality percentage is claimed.
 
-**Real-provider verification remains BLOCKED**: no configured development key.
-Successful controlled tests prove deterministic application behavior, not OpenAI's
+**Gemini migration verification:** deterministic HTTP fixtures are separate from a real
+provider test. The migration-session Docker engine is unavailable, so PostgreSQL/full-stack
+re-execution is BLOCKED; earlier polish results are historical, not fresh Gemini proof.
+**Real-provider verification remains BLOCKED**: no configured `GEMINI_API_KEY`.
+Successful controlled tests prove deterministic application behavior, not Gemini's
 actual RO/EN interpretation quality, account access or paid-model latency.
 
 For a real demo after those prerequisites are available:
@@ -194,10 +259,16 @@ For a real demo after those prerequisites are available:
    the displayed budget and actual product IDs/prices. Do not invent matches if none exist.
 4. **Minute 4:** compare the first two if available, ask about undocumented Bluetooth,
    and open a real product link. Show uncertainty and current Catalog facts.
-5. **Minute 5:** explain `OpenAiShoppingInterpreter.interpret`,
+5. **Minute 5:** explain `GeminiShoppingInterpreter.interpret`,
    `ShoppingAssistantService.respond`, `ProductDiscoveryRepository.search/resolve`,
    and `frontend/src/components/ShoppingAssistant.tsx`: structured interpretation,
    deterministic constraints, fresh projections, isolated context, limits and failures.
 
 Do not run the demo with an unrestricted provider key or expose real conversations
 in screenshots/logs. There are no AI cart, order, payment or Inventory operations.
+
+For an eligible, confirmed Free Tier project, limit the first real smoke check to
+three explicit sends: one English request, one Romanian request and one budget
+follow-up, with synthetic Catalog data. Verify IDs/prices against Catalog. Stop on
+the first error or quota response; do not repeatedly retry, enable billing or expose
+raw responses/keys. This bounded real-provider check was not run without credentials.

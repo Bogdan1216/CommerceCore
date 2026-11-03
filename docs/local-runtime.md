@@ -29,6 +29,18 @@ startup failure. Never upload expanded Compose configuration or private logs.
 
 ## First startup
 
+The optional shopping assistant is disabled by default. For Gemini, follow the
+[provider setup, Free Tier eligibility and privacy prerequisites](shopping-assistant.md#setup).
+Set `GEMINI_API_KEY` privately in the ignored root `.env`, alongside
+`CATALOG_AI_ENABLED=true`, `CATALOG_AI_MODEL=gemini-3.1-flash-lite` and
+`CATALOG_AI_ENDPOINT=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`.
+Compose forwards these only to Catalog; a host environment variable alone is not
+automatically inherited by containers. After changing configuration, recreate it
+with `docker compose up -d --build catalog-service`. Never print expanded Compose
+configuration or expose the key through `VITE_*`. Do not enable billing to unblock
+the assistant; use only an eligible, confirmed Free Tier project. Ordinary browsing
+and checkout do not require Gemini.
+
 From the repository root, copy the template and replace all password and machine-client secret
 placeholders with distinct local values. Do not reuse deployment credentials.
 Generate three independent 32-byte machine secrets as described in

@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.commercecore.catalog.application.ShoppingConversation.Filters;
-import com.commercecore.catalog.infrastructure.ai.OpenAiShoppingInterpreter;
+import com.commercecore.catalog.infrastructure.ai.GeminiShoppingInterpreter;
 import com.commercecore.catalog.infrastructure.persistence.ProductDiscoveryRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -140,7 +140,7 @@ class ShoppingAssistantServiceTests {
         var prior = new ShoppingConversation("en", filters, List.of(UUID.randomUUID()), 1);
         assertThat(service.respond("Find other mice", prior).status()).isEqualTo("NO_MATCHES");
     }
-    private final OpenAiShoppingInterpreter provider = mock(OpenAiShoppingInterpreter.class);
+    private final GeminiShoppingInterpreter provider = mock(GeminiShoppingInterpreter.class);
     private final ProductDiscoveryRepository catalog = mock(ProductDiscoveryRepository.class);
     private final ShoppingAssistantService service = new ShoppingAssistantService(provider, catalog, new io.micrometer.core.instrument.simple.SimpleMeterRegistry());
     private final Filters filters = new Filters(List.of(List.of("mouse", "șoarece")), List.of(), null, new BigDecimal("150"), "RON");

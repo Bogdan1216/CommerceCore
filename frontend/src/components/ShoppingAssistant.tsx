@@ -115,8 +115,9 @@ export function ShoppingAssistant({ signedIn }: { signedIn: boolean }) {
           >
             <p>Ask in English or Romanian. I can help find and compare real catalog products.</p>
             <p className="assistant-privacy">
-              Messages and shopping preferences are sent to OpenAI. Do not include personal, account
-              or payment details.
+              Messages and shopping preferences are sent to Google Gemini. Free Tier content may be
+              used to improve Google's products. Do not include personal, account or payment
+              details.
             </p>
             {turns.length === 0 && (
               <div className="assistant-examples">
