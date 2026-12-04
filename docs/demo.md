@@ -3,7 +3,7 @@
 Use the actual local application, synthetic accounts/data and Stripe Test Mode.
 Do not present controlled browser fixtures as real backend or payment evidence.
 Follow [local setup](local-runtime.md) first; it includes operator-only ADMIN setup.
-The [release review](public-release.md) records the current Docker blocker.
+The [release review](public-release.md) records the latest verification results.
 
 ## Before presenting
 

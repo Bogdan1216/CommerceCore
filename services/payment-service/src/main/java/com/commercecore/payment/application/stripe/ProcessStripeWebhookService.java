@@ -52,9 +52,9 @@ public class ProcessStripeWebhookService {
         }
         attempt.attachStripePaymentIntent(event.intent().id());
         if (event.type().equals("payment_intent.succeeded")) {
-            attempt.markSucceeded();
+            attempt.recordVerifiedStripeSuccess();
         } else if (event.type().equals("payment_intent.payment_failed")) {
-            attempt.markFailed();
+            attempt.recordVerifiedStripeFailure();
         } else {
             throw new InvalidStripeWebhookException();
         }

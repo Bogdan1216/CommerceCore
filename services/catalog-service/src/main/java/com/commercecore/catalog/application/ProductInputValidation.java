@@ -18,6 +18,10 @@ final class ProductInputValidation {
         if (price == null || price.compareTo(BigDecimal.ZERO) < 0) {
             throw new InvalidProductInputException("Price must be present and nonnegative");
         }
+        BigDecimal normalizedPrice = price.stripTrailingZeros();
+        if (normalizedPrice.scale() > 4 || (long) normalizedPrice.precision() - normalizedPrice.scale() > 15) {
+            throw new InvalidProductInputException("Price must fit NUMERIC(19,4) without rounding");
+        }
         if (currency == null || !currency.matches("[A-Z]{3}")) {
             throw new InvalidProductInputException("Currency must contain exactly three uppercase ASCII letters");
         }

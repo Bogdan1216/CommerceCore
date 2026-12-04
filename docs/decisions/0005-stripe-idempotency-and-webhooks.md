@@ -2,7 +2,8 @@
 
 ## Status
 
-Accepted
+Accepted. The terminal-failure lifecycle below is superseded by
+[ADR 0013](0013-payment-order-and-cart-recovery.md).
 
 ## Context
 

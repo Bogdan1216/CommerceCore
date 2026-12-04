@@ -51,7 +51,7 @@ public class CheckoutPlanner {
             currency = product.currency();
             total = total.add(product.price().multiply(BigDecimal.valueOf(item.quantity())));
             lines.add(new CheckoutLine(UUID.randomUUID(), product.id(), product.name(), product.price(),
-                    item.quantity(), UUID.randomUUID()));
+                    item.quantity(), UUID.randomUUID(), item.revision()));
         }
         requireExactMoney(total);
         if (total.signum() <= 0) {

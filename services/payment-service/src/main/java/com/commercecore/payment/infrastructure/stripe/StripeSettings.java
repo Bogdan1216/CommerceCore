@@ -16,8 +16,9 @@ public class StripeSettings {
     }
 
     public String requireSecretKey() {
-        if (secretKey == null || secretKey.isBlank()) {
-            throw new StripeConfigurationException("STRIPE_SECRET_KEY is required for Stripe API operations");
+        if (secretKey == null || !(secretKey.startsWith("sk_test_") || secretKey.startsWith("rk_test_"))
+                || secretKey.length() <= "sk_test_".length()) {
+            throw new StripeConfigurationException("A Stripe test-mode server key is required; live keys are forbidden");
         }
         return secretKey;
     }

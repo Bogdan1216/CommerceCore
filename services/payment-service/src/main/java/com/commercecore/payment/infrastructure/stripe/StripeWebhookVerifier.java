@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
 import com.commercecore.payment.application.stripe.InvalidStripeWebhookException;
+import com.commercecore.payment.application.stripe.StripeIntegrityException;
 import com.commercecore.payment.application.stripe.VerifiedStripeEvent;
 import com.google.gson.JsonParseException;
 import com.stripe.exception.SignatureVerificationException;
@@ -32,11 +33,13 @@ public class StripeWebhookVerifier {
         } catch (SignatureVerificationException | JsonParseException | IllegalArgumentException exception) {
             throw new InvalidStripeWebhookException(exception);
         }
-        if (event == null || event.getId() == null || event.getId().isBlank() || event.getId().length() > 255
+        if (event == null || !Boolean.FALSE.equals(event.getLivemode())
+                || event.getId() == null || event.getId().isBlank() || event.getId().length() > 255
                 || event.getType() == null || event.getType().isBlank()) {
             throw new InvalidStripeWebhookException();
         }
-        if (!event.getType().equals("payment_intent.succeeded") && !event.getType().equals("payment_intent.payment_failed")) {
+        boolean successfulPayment = event.getType().equals("payment_intent.succeeded");
+        if (!successfulPayment && !event.getType().equals("payment_intent.payment_failed")) {
             return Optional.empty();
         }
         if (event.getData() == null || event.getApiVersion() == null) {
@@ -46,6 +49,10 @@ public class StripeWebhookVerifier {
             StripeObject object = event.getDataObjectDeserializer().getObject().orElseThrow(InvalidStripeWebhookException::new);
             if (!(object instanceof PaymentIntent intent)) {
                 throw new InvalidStripeWebhookException();
+            }
+            Long receivedAmount = intent.getAmountReceived();
+            if (successfulPayment && (receivedAmount == null || !receivedAmount.equals(intent.getAmount()))) {
+                throw new StripeIntegrityException();
             }
             return Optional.of(new VerifiedStripeEvent(event.getId(), event.getType(), StripeSdkPaymentGateway.toIntent(intent)));
         } catch (JsonParseException | IllegalArgumentException exception) {

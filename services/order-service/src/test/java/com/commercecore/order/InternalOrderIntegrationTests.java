@@ -151,12 +151,39 @@ class InternalOrderIntegrationTests {
     }
 
     @Test
-    void shouldRejectCancelledOrderAndWrongCheckoutPayment() {
+    void shouldRejectLocalCancellationOfCheckoutOrdersWithoutPreventingPayment() {
         put(body(checkoutId, "RON", "Catalog snapshot", "1.2345", 3));
         assertThat(markPaid(UUID.randomUUID()).statusCode()).isEqualTo(409);
-        assertThat(http("POST", "/api/v1/orders/" + orderId + "/cancel", null).statusCode()).isEqualTo(200);
+        assertThat(http("POST", "/api/v1/orders/" + orderId + "/cancel", null).statusCode()).isEqualTo(409);
+        assertThat(reader.getInternal(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.CREATED);
+        assertThat(markPaid(checkoutId).statusCode()).isEqualTo(204);
+    }
+
+    @Test
+    void shouldContinueRejectingPaymentForALegacyCancelledOrder() {
+        put(body(checkoutId, "RON", "Catalog snapshot", "1.2345", 3));
+        jdbc.update("UPDATE orders.orders SET status = 'CANCELLED' WHERE id = ?", orderId);
         assertThat(markPaid(checkoutId).statusCode()).isEqualTo(409);
         assertThat(reader.getInternal(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void shouldPreventLocalCancellationRacingWithPaymentAcknowledgement() throws Exception {
+        put(body(checkoutId, "RON", "Catalog snapshot", "1.2345", 3));
+        try (Connection lock = dataSource.getConnection();
+                var statement = lock.prepareStatement("SELECT id FROM orders.orders WHERE id = ? FOR UPDATE")) {
+            lock.setAutoCommit(false);
+            statement.setObject(1, orderId);
+            statement.executeQuery().close();
+            CompletableFuture<HttpResponse<String>> cancellation = CompletableFuture.supplyAsync(() ->
+                    http("POST", "/api/v1/orders/" + orderId + "/cancel", null));
+            CompletableFuture<HttpResponse<String>> payment = CompletableFuture.supplyAsync(() -> markPaid(checkoutId));
+            awaitBlockedRequests();
+            lock.commit();
+            assertThat(cancellation.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(409);
+            assertThat(payment.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
+        }
+        assertThat(reader.getInternal(orderId).getStatus()).isEqualTo(com.commercecore.order.domain.OrderStatus.PAID);
     }
 
     @Test

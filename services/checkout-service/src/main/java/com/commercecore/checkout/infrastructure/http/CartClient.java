@@ -18,7 +18,7 @@ import org.springframework.web.client.RestClientResponseException;
 
 @Component
 public class CartClient {
-    public record Item(UUID productId, int quantity) { }
+    public record Item(UUID productId, int quantity, UUID revision) { }
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Cart(UUID id, List<Item> items) { }
     private final RestClient client;
@@ -56,7 +56,7 @@ public class CartClient {
 
     public void consumeCheckout(CheckoutSession session) {
         List<Item> purchased = session.lines().stream()
-                .map(line -> new Item(line.productId(), line.quantity())).toList();
+                .map(line -> new Item(line.productId(), line.quantity(), line.cartItemRevision())).toList();
         try {
             internal.put().uri("/internal/v1/carts/{cartId}/consumptions/{checkoutId}", session.cartId(), session.id())
                     .body(purchased).retrieve().toBodilessEntity();

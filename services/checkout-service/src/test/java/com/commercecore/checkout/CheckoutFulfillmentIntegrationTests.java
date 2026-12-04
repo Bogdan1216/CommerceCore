@@ -107,9 +107,9 @@ class CheckoutFulfillmentIntegrationTests {
         CheckoutSession created = store.createOrLoad("fulfill", UUID.randomUUID(), TestIdentity.CUSTOMER);
         List<CheckoutLine> lines = List.of(
                 new CheckoutLine(UUID.randomUUID(), UUID.fromString("80000000-0000-0000-0000-000000000002"),
-                        "Second", BigDecimal.ONE, 1, UUID.randomUUID()),
+                        "Second", BigDecimal.ONE, 1, UUID.randomUUID(), null),
                 new CheckoutLine(UUID.randomUUID(), UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                        "First", BigDecimal.ONE, 2, UUID.randomUUID()));
+                        "First", BigDecimal.ONE, 2, UUID.randomUUID(), null));
         store.plan(created.id(), lines, new BigDecimal("3.00"), "RON");
         store.markInventoryReserved(created.id());
         store.markOrderCreated(created.id());

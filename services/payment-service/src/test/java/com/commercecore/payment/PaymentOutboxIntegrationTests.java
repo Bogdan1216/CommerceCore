@@ -137,12 +137,13 @@ class PaymentOutboxIntegrationTests {
 
     @Test
     void shouldRollBackPaymentStripeLedgerAndOutboxTogetherWhenOutboxInsertFails() {
+        String payload = successPayload();
         jdbc.execute("""
                 ALTER TABLE payment.payment_outbox ADD CONSTRAINT test_reject_success
                 CHECK (event_type <> 'PAYMENT_SUCCEEDED') NOT VALID
                 """);
         try {
-            assertThat(webhook(successPayload()).statusCode()).isEqualTo(500);
+            assertThat(webhook(payload).statusCode()).isEqualTo(500);
         } finally {
             jdbc.execute("ALTER TABLE payment.payment_outbox DROP CONSTRAINT test_reject_success");
         }
@@ -151,6 +152,14 @@ class PaymentOutboxIntegrationTests {
         assertThat(unchanged.getStripePaymentIntentId()).isNull();
         assertThat(count("payment.stripe_webhook_events")).isZero();
         assertThat(count("payment.payment_outbox")).isZero();
+
+        assertThat(webhook(payload).statusCode()).isEqualTo(200);
+        assertThat(reader.getInternal(attempt.getId()).getStatus()).isEqualTo(PaymentStatus.SUCCEEDED);
+        assertThat(count("payment.stripe_webhook_events")).isEqualTo(1);
+        assertThat(count("payment.payment_outbox")).isEqualTo(1);
+        assertThat(webhook(payload).statusCode()).isEqualTo(200);
+        assertThat(count("payment.stripe_webhook_events")).isEqualTo(1);
+        assertThat(count("payment.payment_outbox")).isEqualTo(1);
     }
 
     @Test

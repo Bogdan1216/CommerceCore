@@ -44,7 +44,7 @@ public record ShoppingConversation(String language, Filters filters, List<UUID> 
 
         private static boolean invalidAmount(BigDecimal amount) {
             return amount != null && (amount.signum() < 0 || amount.scale() > 4
-                    || amount.precision() - amount.scale() > 15);
+                    || (long) amount.precision() - amount.scale() > 15);
         }
 
         @Override

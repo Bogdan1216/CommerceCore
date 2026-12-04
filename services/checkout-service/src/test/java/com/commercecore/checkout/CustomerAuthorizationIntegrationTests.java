@@ -71,7 +71,7 @@ class CustomerAuthorizationIntegrationTests {
     @BeforeEach
     void setup() {
         jdbc.execute("TRUNCATE checkout.checkout_sessions CASCADE");
-        when(carts.get(eq(cart), anyString())).thenReturn(new CartClient.Cart(cart, List.of(new CartClient.Item(product, 2))));
+        when(carts.get(eq(cart), anyString())).thenReturn(new CartClient.Cart(cart, List.of(new CartClient.Item(product, 2, null))));
         when(catalog.get(product)).thenReturn(new CatalogClient.Product(product, "Book", BigDecimal.TEN, "EUR"));
         when(payments.initialize(any())).thenAnswer(call -> {
             CheckoutSession session = call.getArgument(0);

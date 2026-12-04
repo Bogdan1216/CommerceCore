@@ -84,9 +84,15 @@ def main():
                     else:
                         intent = suite.stripe_request('payment_intents/' + flow['intent'])
                         require(intent.get('livemode') is False and intent['status'] == 'succeeded', 'Sandbox payment is not succeeded')
+                        require(intent['amount'] == 1234 and intent['currency'] == 'ron'
+                                and intent['metadata'].get('paymentAttemptId') == flow['payment']
+                                and intent['metadata'].get('orderId') == flow['order'],
+                                'Sandbox payment identity or money differs from the checkout')
                         if isinstance(intent.get('client_secret'), str):
                             suite.private_values.append(intent['client_secret'])
-                        (suite.directory / 'provider-resources.json').write_text(json.dumps({'paymentIntentId': flow['intent'], 'livemode': False, 'status': 'succeeded'}), encoding='utf-8')
+                        (suite.directory / 'provider-resources.json').write_text(json.dumps({
+                            'paymentIntentId': flow['intent'], 'livemode': False, 'status': 'succeeded',
+                            'amount': intent['amount'], 'currency': intent['currency']}), encoding='utf-8')
                     suite.wait_sent(flow)
                     suite.assert_completed(flow)
                     require(len(suite.mail(flow)) == 1, 'Expected one owned Mailpit confirmation')

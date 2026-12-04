@@ -77,10 +77,11 @@ Gateway and services continue enforcing roles and ownership.
 Checkout writes never auto-retry on network/5xx failures. An uncertain initiation
 keeps the same key/cart. Confirmation is not commerce completion: the UI polls
 owned backend status with a bounded, increasing interval for up to two minutes,
-then offers manual refresh. Failed payments and recovery-required states do not
-offer new charges. A reloaded pending checkout can explicitly resume the same key
-to reacquire its secret. No payment retry, refund or coordinated cancellation is
-invented. An initiation whose response is lost before a Checkout UUID is known can
+then offers manual refresh. A declined confirmation can retry the same bound payment
+through the existing checkout key. Recovery-required states do not offer a new
+payment. A reloaded pending checkout can resume that key to reacquire its secret.
+Replacement payments, refunds and coordinated cancellation are not implemented.
+An initiation whose response is lost before a Checkout UUID is known can
 only be recovered using the same-key behavior available from the current backend.
 
 ## Visual system and accessibility

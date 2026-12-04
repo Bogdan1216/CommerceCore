@@ -69,9 +69,9 @@ public class CheckoutStore {
         for (CheckoutLine line : lines) {
             jdbc.update("""
                     INSERT INTO checkout.checkout_lines(id, checkout_id, product_id, product_name,
-                        unit_price, quantity, reservation_id) VALUES (?, ?, ?, ?, ?, ?, ?)
+                        unit_price, quantity, reservation_id, cart_item_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """, line.id(), id, line.productId(), line.productName(), line.unitPrice(), line.quantity(),
-                    line.reservationId());
+                    line.reservationId(), line.cartItemRevision());
         }
         jdbc.update("""
                 UPDATE checkout.checkout_sessions SET status = 'PLANNED', amount = ?, currency = ?,
@@ -227,7 +227,7 @@ public class CheckoutStore {
                 """, (line, index) -> new CheckoutLine(line.getObject("id", UUID.class),
                 line.getObject("product_id", UUID.class), line.getString("product_name"),
                 line.getBigDecimal("unit_price"), line.getInt("quantity"),
-                line.getObject("reservation_id", UUID.class)), id);
+                line.getObject("reservation_id", UUID.class), line.getObject("cart_item_revision", UUID.class)), id);
         return new CheckoutSession(row.getObject("customer_id", UUID.class), id, row.getObject("cart_id", UUID.class),
                 CheckoutStatus.valueOf(row.getString("status")), row.getBigDecimal("amount"),
                 row.getString("currency"), row.getObject("order_id", UUID.class),

@@ -24,7 +24,8 @@ demonstrating distributed-systems engineering. Accepted decisions are recorded i
 [ADR 0009](decisions/0009-versioned-catalog-and-service-error-contracts.md),
 [ADR 0010](decisions/0010-gateway-jwt-and-customer-ownership.md),
 [ADR 0011](decisions/0011-internal-service-oauth2.md), and
-[ADR 0012](decisions/0012-reliable-order-confirmations.md).
+[ADR 0012](decisions/0012-reliable-order-confirmations.md), and
+[ADR 0013](decisions/0013-payment-order-and-cart-recovery.md).
 
 ## Implemented components
 
@@ -196,9 +197,13 @@ Cart mutations now lock the parent Cart row before fetching/mutating items, so
 checkout consumption cannot overwrite concurrent additions. Internal PUT
 `/internal/v1/carts/{cartId}/consumptions/{checkoutId}` atomically records a
 consumption and subtracts only purchased quantities. Identical replay is a no-op;
-conflicting cart/quantities return 409. Missing or insufficient matching quantities
-also conflict, preserving data. Cart V3 owns the immutable consumption records and
-lines. Cart now persists immutable owner_user_id and enforces JWT-subject ownership;
+conflicting consumption identities return 409. Cart V5 adds opaque per-line revisions,
+persisted with the Checkout snapshot by Checkout V5. Edited/missing lines are skipped;
+only an unchanged line can be consumed. An impossible quantity on an unchanged
+revision conflicts. Legacy snapshots without provenance preserve current contents.
+This conservative cleanup may leave an edited line's purchased quantities in Cart.
+Cart V3 owns the immutable consumption records and lines. Cart now persists immutable
+owner_user_id and enforces JWT-subject ownership;
 it has no prices or totals and remains distinct
 from an Order; Checkout still obtains authoritative Catalog prices.
 
@@ -231,7 +236,9 @@ the value. Line total is unitPrice * quantity; order total sums line totals.
 Those calculations belong to the snapshot model and are reused by API mapping.
 No totals, prices from Cart, or speculative Catalog fields are persisted.
 
-The lifecycle is CREATED -> CANCELLED or CREATED -> PAID. Cancellation changes order status
+The lifecycle is CREATED -> CANCELLED for standalone orders, or CREATED -> PAID
+for checkout-linked orders. Local cancellation of any checkout-linked order returns
+409; coordinated payment cancellation is not implemented. Cancellation changes order status
 and updatedAt only; snapshot values and createdAt remain unchanged. A cancelled
 order is terminal. Cancellation locks the Order row before checking its state
 and uses the explicit aggregate fetch query for its response in the same local
@@ -276,8 +283,10 @@ values requiring rounding or exceeding the supported range. Trailing zeroes may
 differ in scale after persistence without changing the value. Database NOT NULL
 and CHECK constraints protect required fields, amount, currency, and status.
 
-The only transitions are PENDING -> SUCCEEDED and PENDING -> FAILED. Both states
-are terminal; duplicate or conflicting terminal transitions fail explicitly.
+Strict local commands permit PENDING -> SUCCEEDED or PENDING -> FAILED.
+Verified Stripe events additionally recover FAILED -> SUCCEEDED and acknowledge
+repeated outcomes. SUCCEEDED is absorbing: delayed failures cannot undo it.
+Declined bound Intents can be retrieved through the same Checkout key, never replaced.
 Each mutation locks its PaymentAttempt row with JPA PESSIMISTIC_WRITE before
 checking state, in one local transaction. GET uses an ordinary read-only lookup.
 Creation also uses one local transaction; no remote calls or automatic retries
@@ -325,12 +334,13 @@ Processing locks PaymentAttempt before checking event history, transitions the
 state, and inserts the processed event in the same transaction. Strict INSERT
 preserves the event PK guarantee, avoiding merge/upsert races. Duplicates for the
 same attempt return 200 as true no-ops, including concurrent delivery. Integrity
-conflicts/invalid terminal transitions are rejected with 409; invalid signatures
+conflicts are rejected with 409; invalid signatures
 or malformed supported payloads return 400. Relevant infrastructure failures remain
 5xx, never false acknowledgements. PaymentIntent creation/redirects do not establish
-success. A payment_failed event makes this attempt terminal FAILED; retries require
-a new attempt, even if Stripe could reuse the same intent. Different event IDs
-conflicting with terminal state are not silently accepted.
+success. A payment_failed event records a retryable decline. A subsequent verified
+success recovers FAILED; delayed failures and distinct success IDs are recorded
+without downgrading success or duplicating the outbox. Same-Intent retry retrieves
+the bound Intent rather than creating a replacement. See ADR 0013.
 
 PostgreSQL and real-SDK signature tests use generated test secrets and substitute
 only the external gateway, with no live Stripe dependency. They verify transaction
@@ -543,7 +553,8 @@ The conceptual sequence is:
 
 Steps 1–5 are implemented by initiation. Verified payment success now drives
 inventory commit, Order paid, purchased-quantity Cart consumption and COMPLETED.
-Refunds, shipping and payment-failure recovery after initialization remain deferred.
+Declined confirmations can retry the same bound Intent, as specified by ADR 0013.
+Refunds, shipping and coordinated payment cancellation remain deferred.
 An unknown payment outcome must be reconciled before assuming no charge occurred.
 
 ## Concurrent purchase invariant

@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ConsumeCheckoutCartService {
-    public record PurchasedItem(UUID productId, int quantity) { }
+    public record PurchasedItem(UUID productId, int quantity, UUID revision) { }
     private final JdbcTemplate jdbc;
     private final CartRepository carts;
     private final GetCartService reader;
@@ -27,39 +27,42 @@ public class ConsumeCheckoutCartService {
 
     @Transactional
     public void consume(UUID cartId, UUID checkoutId, List<PurchasedItem> purchased) {
-        Map<UUID, Integer> quantities = quantities(cartId, checkoutId, purchased);
+        Map<UUID, PurchasedItem> snapshots = snapshots(cartId, checkoutId, purchased);
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", row -> { }, checkoutId.toString());
         List<UUID> consumedCarts = jdbc.queryForList(
                 "SELECT cart_id FROM cart.cart_consumptions WHERE checkout_id = ?", UUID.class, checkoutId);
         if (!consumedCarts.isEmpty()) {
-            Map<UUID, Integer> recorded = new HashMap<>();
-            jdbc.query("SELECT product_id, quantity FROM cart.cart_consumption_lines WHERE checkout_id = ?",
-                    row -> { recorded.put(row.getObject("product_id", UUID.class), row.getInt("quantity")); }, checkoutId);
-            if (!consumedCarts.getFirst().equals(cartId) || !recorded.equals(quantities)) {
+            Map<UUID, PurchasedItem> recorded = new HashMap<>();
+            jdbc.query("SELECT product_id, quantity, revision FROM cart.cart_consumption_lines WHERE checkout_id = ?",
+                    row -> {
+                        UUID productId = row.getObject("product_id", UUID.class);
+                        recorded.put(productId, new PurchasedItem(productId, row.getInt("quantity"), row.getObject("revision", UUID.class)));
+                    }, checkoutId);
+            if (!consumedCarts.getFirst().equals(cartId) || !recorded.equals(snapshots)) {
                 throw new CartConsumptionConflictException();
             }
             return;
         }
         Cart cart = reader.getForUpdateInternal(cartId);
-        quantities.forEach(cart::consumePurchasedQuantity);
+        snapshots.values().forEach(item -> cart.consumePurchasedQuantity(item.productId(), item.quantity(), item.revision()));
         carts.saveAndFlush(cart);
         jdbc.update("INSERT INTO cart.cart_consumptions(checkout_id, cart_id) VALUES (?, ?)", checkoutId, cartId);
-        quantities.forEach((productId, quantity) -> jdbc.update(
-                "INSERT INTO cart.cart_consumption_lines(checkout_id, product_id, quantity) VALUES (?, ?, ?)",
-                checkoutId, productId, quantity));
+        snapshots.values().forEach(item -> jdbc.update(
+                "INSERT INTO cart.cart_consumption_lines(checkout_id, product_id, quantity, revision) VALUES (?, ?, ?, ?)",
+                checkoutId, item.productId(), item.quantity(), item.revision()));
     }
 
-    private Map<UUID, Integer> quantities(UUID cartId, UUID checkoutId, List<PurchasedItem> purchased) {
+    private Map<UUID, PurchasedItem> snapshots(UUID cartId, UUID checkoutId, List<PurchasedItem> purchased) {
         if (cartId == null || checkoutId == null || purchased == null || purchased.isEmpty()) {
             throw new InvalidCartInputException("Cart, checkout and purchased quantities are required");
         }
-        Map<UUID, Integer> quantities = new HashMap<>();
+        Map<UUID, PurchasedItem> snapshots = new HashMap<>();
         for (PurchasedItem item : purchased) {
             if (item == null || item.productId() == null || item.quantity() <= 0
-                    || quantities.putIfAbsent(item.productId(), item.quantity()) != null) {
+                    || snapshots.putIfAbsent(item.productId(), item) != null) {
                 throw new InvalidCartInputException("Purchased items must have unique product IDs and positive quantities");
             }
         }
-        return quantities;
+        return snapshots;
     }
 }
