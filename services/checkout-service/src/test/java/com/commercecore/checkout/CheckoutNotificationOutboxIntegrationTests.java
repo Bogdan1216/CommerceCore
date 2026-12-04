@@ -83,7 +83,7 @@ class CheckoutNotificationOutboxIntegrationTests {
         REMOTE.jdbc = jdbc;
         checkoutId = checkouts.createOrLoad(UUID.randomUUID().toString(), UUID.randomUUID(), UUID.randomUUID()).id();
         checkouts.plan(checkoutId, List.of(new CheckoutLine(UUID.randomUUID(), UUID.randomUUID(), "Snapshot",
-                BigDecimal.ONE, 1, UUID.randomUUID())), BigDecimal.ONE, "EUR");
+                BigDecimal.ONE, 1, UUID.randomUUID(), null)), BigDecimal.ONE, "EUR");
         checkouts.markInventoryReserved(checkoutId);
         checkouts.markOrderCreated(checkoutId);
         var pending = checkouts.markPaymentPending(checkoutId);

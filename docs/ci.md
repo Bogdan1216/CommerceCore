@@ -28,6 +28,16 @@ The job uses GitHub-hosted `ubuntu-24.04`, Temurin Java 21, and:
 ./mvnw --batch-mode --no-transfer-progress clean verify
 ```
 
+It also runs the system runner's standard-library Python tests without credentials
+or network calls.
+
+```shell
+python3 -B -m unittest discover -s infrastructure/system-tests -p 'test_*.py'
+```
+
+The tests distinguish a card decline from an authorization failure, reject live
+keys and responses, and exercise resuming fixture cleanup after an interruption.
+
 It also validates root Compose using `docker compose --env-file .env.example config
 --quiet`; no real secrets or key files are needed for syntax validation. Image builds
 and distributed-stack smoke tests remain local to avoid duplicating Maven packaging.

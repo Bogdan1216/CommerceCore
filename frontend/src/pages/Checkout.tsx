@@ -139,12 +139,8 @@ export function CheckoutPage() {
         current.status,
       ),
     retry: false,
-    refetchInterval: (query) =>
-      !terminal.has(current?.status ?? '') &&
-      query.state.data?.status !== 'FAILED' &&
-      Date.now() - pollStarted < 120_000
-        ? 5000
-        : false,
+    refetchInterval: () =>
+      !terminal.has(current?.status ?? '') && Date.now() - pollStarted < 120_000 ? 5000 : false,
   });
   const order = useQuery({
     queryKey: ['order', current?.orderId, current?.status],
@@ -212,7 +208,9 @@ export function CheckoutPage() {
     }
   }
   const canPay =
-    current?.status === 'PAYMENT_PENDING' && payment.data?.status === 'PENDING' && !confirmed;
+    current?.status === 'PAYMENT_PENDING' &&
+    ['PENDING', 'FAILED'].includes(payment.data?.status ?? '') &&
+    !confirmed;
   return (
     <section className="checkout-page">
       <div className="breadcrumb">
@@ -272,36 +270,35 @@ export function CheckoutPage() {
               {current.amount && current.currency && (
                 <p className="checkout-amount">{money(current.amount, current.currency)}</p>
               )}
-              {payment.data?.status === 'FAILED' ? (
+              {payment.data?.status === 'FAILED' && !confirmed && (
                 <Notice error>
-                  This payment attempt failed. Payment retry is not supported. Contact the operator;
-                  do not create a replacement charge.
+                  The last payment attempt was declined. Retry payment details using this checkout.
+                  Your existing payment setup will be reused.
                 </Notice>
-              ) : (
-                canPay && (
-                  <>
-                    {initiation && options && stripePromise ? (
-                      <Elements stripe={stripePromise} options={options}>
-                        <PaymentForm
-                          confirmed={() => {
-                            setConfirmed(true);
-                            setInitiation(null);
-                            void status.refetch();
-                            void payment.refetch();
-                          }}
-                        />
-                      </Elements>
-                    ) : (
-                      <button
-                        className="button"
-                        disabled={pending || !stripePromise}
-                        onClick={initiate}
-                      >
-                        Resume payment setup with the same key
-                      </button>
-                    )}
-                  </>
-                )
+              )}
+              {canPay && (
+                <>
+                  {initiation && options && stripePromise ? (
+                    <Elements stripe={stripePromise} options={options}>
+                      <PaymentForm
+                        confirmed={() => {
+                          setConfirmed(true);
+                          setInitiation(null);
+                          void status.refetch();
+                          void payment.refetch();
+                        }}
+                      />
+                    </Elements>
+                  ) : (
+                    <button
+                      className="button"
+                      disabled={pending || !stripePromise}
+                      onClick={initiate}
+                    >
+                      Resume payment setup with the same key
+                    </button>
+                  )}
+                </>
               )}
               {['CREATED', 'PLANNED', 'INVENTORY_RESERVED', 'ORDER_CREATED'].includes(
                 current.status,
@@ -334,7 +331,7 @@ export function CheckoutPage() {
               {current.status === 'COMPLETED' && (
                 <Notice>
                   Your purchase is complete. Order and inventory processing succeeded. Email
-                  delivery is independent.
+                  delivery is independent. Items changed during checkout may remain in your bag.
                 </Notice>
               )}
               {terminal.has(current.status) && current.status !== 'COMPLETED' && (

@@ -60,6 +60,9 @@ shows actual service connections. No service queries another service's database.
 See [ADRs](docs/decisions/), [service security](docs/service-security.md) and the
 [frontend API contract](docs/frontend-api-contract.md) for tradeoffs and exact contracts.
 
+For a guided review, follow the [five-minute demo](docs/demo.md), from Catalog
+and Cart through a sandbox checkout, then inspect the outbox and the order state.
+
 ## Stack
 
 Java 21, Maven Wrapper (Maven 3.10.0), Spring Boot 4.1.2, Spring Security,
@@ -100,9 +103,11 @@ Do not overwrite existing `.env` or keys. A fresh database has no demo products
 or ADMIN account; follow the operator setup before preparing a purchase.
 
 Stripe configuration is optional for catalog/account/cart exploration, required
-for payment. Configure server `sk_test_`/webhook values privately and only the
-public `pk_test_` value in ignored `frontend/.env.local`. Follow the
+for payment. Configure server `sk_test_` (or appropriately scoped `rk_test_`) and
+webhook values privately, and only the public `pk_test_` value in ignored
+`frontend/.env.local`. Follow the
 [Stripe setup](docs/local-runtime.md#stripe-and-trust-limits); never use live keys.
+The backend rejects live server keys and signed events without explicit `livemode=false`.
 
 Stop Vite with Ctrl+C. From the repository root, `docker compose stop` preserves
 containers and volumes. `docker compose down` preserves named volumes but loses
@@ -154,15 +159,22 @@ runtime proof. See [observability](docs/observability.md) and measured
 The optional [shopping assistant](docs/shopping-assistant.md) uses Google Gemini to interpret
 RO/EN requests, then returns real Catalog facts with Java-enforced price limits.
 Its storefront panel supports bounded follow-ups and factual comparisons. It is
-disabled by default. Earlier PostgreSQL and controlled-provider browser integration
-passed; this migration's PostgreSQL rerun is blocked by unavailable Docker.
-Real-model conversational quality remains blocked by missing development
-credentials. No simulated-provider result is presented as real Google Gemini evidence.
+disabled by default. Its explicit browser integration exercises real Gateway and
+PostgreSQL boundaries with a controlled provider.
+Real-model conversational quality requires separate provider verification.
+No simulated-provider result is presented as real Google Gemini evidence.
 
 - No shipping, tax, refunds, account order-history listing, general text-search API, variants or analytics.
-- Order cancellation is local; it does not coordinate Checkout, Stripe or Inventory.
-- Payment retry, reservation expiry and automatic operator redrive of exhausted
+- Local cancellation is allowed only for standalone orders; checkout-linked orders
+  reject it because coordinated Stripe/Inventory cancellation is not implemented.
+- A declined payment can resume the same checkout and bound Stripe Intent. Creating
+  replacement attempts, reservation expiry and operator redrive of exhausted
   outboxes are not implemented. Pending is not proof of payment success or failure.
+- Catalog supports four fractional places; a payable total must also fit Stripe's
+  charge units exactly and meet its account-specific limits. Rejected payment
+  initialization can require manual recovery of held reservations.
+- Cart cleanup removes only unchanged snapshot lines. Later edits remain in the
+  Cart, even when they retain quantities also present in the paid purchase.
 - SMTP acknowledgement ambiguity can duplicate a physical email. Logical event
   deduplication does not promise exactly-once external delivery.
 - Browser auth is memory-only: reload requires login. No public ADMIN registration

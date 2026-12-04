@@ -81,7 +81,7 @@ class CheckoutMetricsIntegrationTests {
     private UUID orderCreated() {
         UUID id = store.createOrLoad(UUID.randomUUID().toString(), UUID.randomUUID(), UUID.randomUUID()).id();
         store.plan(id, List.of(new CheckoutLine(UUID.randomUUID(), UUID.randomUUID(), "Example",
-                BigDecimal.ONE, 1, UUID.randomUUID())), BigDecimal.ONE, "EUR");
+                BigDecimal.ONE, 1, UUID.randomUUID(), null)), BigDecimal.ONE, "EUR");
         store.markInventoryReserved(id);
         store.markOrderCreated(id);
         return id;

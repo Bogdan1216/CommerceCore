@@ -74,9 +74,13 @@ public class Cart {
         updatedAt = Instant.now();
     }
 
-    public void consumePurchasedQuantity(UUID productId, int quantity) {
+    public void consumePurchasedQuantity(UUID productId, int quantity, UUID revision) {
         CartItem item = items.stream().filter(line -> line.getProductId().equals(productId)).findFirst()
-                .orElseThrow(CartConsumptionConflictException::new);
+                .orElse(null);
+        // Edited lines represent newer customer intent. Legacy snapshots cannot prove lineage either.
+        if (item == null || revision == null || !revision.equals(item.getRevision())) {
+            return;
+        }
         if (quantity <= 0 || item.getQuantity() < quantity) {
             throw new CartConsumptionConflictException();
         }

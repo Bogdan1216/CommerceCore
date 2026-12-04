@@ -89,7 +89,7 @@ public class CartController {
 
     private CartResponse toResponse(Cart cart) {
         return new CartResponse(cart.getId(), cart.getItems().stream()
-                .map(item -> new CartItemResponse(item.getProductId(), item.getQuantity())).toList(),
+                .map(item -> new CartItemResponse(item.getProductId(), item.getQuantity(), item.getRevision())).toList(),
                 cart.getCreatedAt(), cart.getUpdatedAt());
     }
 }

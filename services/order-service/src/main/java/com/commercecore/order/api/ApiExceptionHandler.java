@@ -47,7 +47,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidOrderStateException.class)
     public ProblemDetail handleInvalidState(InvalidOrderStateException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
-                "Only a created order can be cancelled.");
+                "Only a created order without a checkout association can be cancelled.");
         problem.setTitle("Invalid order state");
         problem.setProperty("code", "INVALID_ORDER_STATE");
         return problem;

@@ -83,7 +83,7 @@ class CartDatabaseIntegrationTests {
         assertThat(jdbcTemplate.queryForObject("SELECT version()", String.class)).startsWith("PostgreSQL ");
         assertThat(jdbcTemplate.queryForList("""
                 SELECT version FROM public.flyway_schema_history WHERE success ORDER BY installed_rank
-                """, String.class)).containsExactly("1", "2", "3", "4");
+                """, String.class)).containsExactly("1", "2", "3", "4", "5");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('cart.carts')::text", String.class))
                 .isEqualTo("cart.carts");
         assertThat(jdbcTemplate.queryForObject("SELECT to_regclass('cart.cart_items')::text", String.class))
@@ -334,8 +334,8 @@ class CartDatabaseIntegrationTests {
 
     private void insertItem(UUID cartId, UUID id, UUID productId, int quantity) {
         jdbcTemplate.update("""
-                INSERT INTO cart.cart_items (id, cart_id, product_id, quantity, created_at, updated_at)
-                VALUES (?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
-                """, id, cartId, productId, quantity);
+                INSERT INTO cart.cart_items (id, cart_id, product_id, quantity, revision, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')
+                """, id, cartId, productId, quantity, id);
     }
 }

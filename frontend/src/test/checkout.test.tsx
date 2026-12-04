@@ -50,6 +50,45 @@ function Harness() {
   );
 }
 
+it('resumes a declined PaymentIntent using the existing checkout key without claiming completion', async () => {
+  const checkout = {
+    checkoutId: 'checkout',
+    cartId: 'cart',
+    orderId: null,
+    paymentAttemptId: 'payment',
+    status: 'PAYMENT_PENDING',
+    amount: 12.34,
+    currency: 'RON',
+  };
+  const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.endsWith('/login'))
+      return response({ accessToken: 'fixture-access', refreshToken: 'fixture-refresh' });
+    if (path.endsWith('/me')) return response({ id: 'owner', roles: ['USER'] });
+    if (path === '/api/v1/checkouts' && options?.method === 'POST')
+      return response({ ...checkout, clientSecret: 'component-only-secret' }, 200);
+    if (path.includes('/checkouts/')) return response(checkout);
+    if (path.includes('/payments/')) return response({ id: 'payment', status: 'FAILED' });
+    throw new Error('Unexpected request');
+  });
+  vi.stubGlobal('fetch', fetcher);
+  sessionStorage.setItem(
+    'commercecore.checkout.owner',
+    JSON.stringify({ cartId: 'cart', key: 'original-key', checkoutId: 'checkout' }),
+  );
+  renderApp(<Harness />);
+  await userEvent.click(screen.getByRole('button', { name: 'Login' }));
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'Resume payment setup with the same key' }),
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Confirm test payment' }));
+  const posts = fetcher.mock.calls.filter(
+    ([path, options]) => path === '/api/v1/checkouts' && options?.method === 'POST',
+  );
+  expect(posts).toHaveLength(1);
+  expect(new Headers(posts[0]![1]?.headers).get('Idempotency-Key')).toBe('original-key');
+  expect(screen.queryByText(/Your purchase is complete/)).not.toBeInTheDocument();
+});
+
 it('reuses the checkout key after an uncertain outcome and does not equate Stripe confirmation with fulfillment', async () => {
   let initiations = 0;
   const checkout = {
@@ -96,9 +135,9 @@ it('reuses the checkout key after an uncertain outcome and does not equate Strip
     ([path, options]) => path === '/api/v1/checkouts' && options?.method === 'POST',
   );
   expect(posts).toHaveLength(2);
-  expect((posts[0]![1]?.headers as Record<string, string>)['Idempotency-Key']).toBe(
-    (posts[1]![1]?.headers as Record<string, string>)['Idempotency-Key'],
-  );
+  const firstKey = new Headers(posts[0]![1]?.headers).get('Idempotency-Key');
+  expect(firstKey).toBeTruthy();
+  expect(new Headers(posts[1]![1]?.headers).get('Idempotency-Key')).toBe(firstKey);
   expect(posts[0]![1]?.body).toBe('{"cartId":"cart"}');
   expect(JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain(
     'sensitive-component-fixture',

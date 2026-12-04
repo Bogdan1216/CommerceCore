@@ -3,6 +3,8 @@
 ## Status
 
 Accepted. Extends ADRs 0005 and 0006 with payment-success fulfillment.
+[ADR 0013](0013-payment-order-and-cart-recovery.md) supersedes quantity-only Cart
+cleanup and local cancellation of checkout-linked orders described below.
 
 ## Context
 
@@ -82,8 +84,8 @@ Wrong notification identities return 409 without poisoning a legitimate checkout
 
 Payment remains SUCCEEDED. Fulfillment never releases stock as compensation or
 changes a paid checkout back to FAILED. Concurrent monotonic progress cannot
-downgrade COMPLETED. Authentication/service authorization remains absent: internal
-paths are not a security control and require deployment access restrictions.
+downgrade COMPLETED. The internal endpoint now requires the scoped machine
+identity defined in [ADR 0011](0011-internal-service-oauth2.md).
 
 ### Downstream effects
 

@@ -287,9 +287,9 @@ class Suite:
         self.api("/api/v1/inventory-items", "POST", {"productId": product["id"], "initialOnHandQuantity": stock}, self.admin, 201)
         return product
 
-    def checkout(self, actor, product, label, expected=201):
+    def checkout(self, actor, product, label, expected=201, quantity=1):
         cart = self.api("/api/v1/carts", "POST", {}, actor, 201)
-        self.api(f"/api/v1/carts/{cart['id']}/items", "POST", {"productId": product["id"], "quantity": 1}, actor)
+        self.api(f"/api/v1/carts/{cart['id']}/items", "POST", {"productId": product["id"], "quantity": quantity}, actor)
         key = f"e2e-{self.run_id}-{label}"
         self.fixtures["keys"].append(key)
         self.save_journal()
@@ -297,7 +297,7 @@ class Suite:
         response = self.api("/api/v1/checkouts", "POST", {"cartId": cart["id"]}, actor, expected,
                             {"Idempotency-Key": key, "X-Correlation-Id": correlation})
         flow = {"actor": actor, "product": product, "cart": cart["id"], "key": key,
-                "correlation": correlation, "response": response}
+                "correlation": correlation, "response": response, "quantity": quantity}
         if expected == 201:
             flow.update({"id": response["checkoutId"], "order": response["orderId"], "payment": response["paymentAttemptId"],
                          "intent": response["stripePaymentIntentId"], "event": "evt_system_" + uuid.uuid4().hex})
@@ -335,7 +335,7 @@ class Suite:
         intent["status"] = "requires_payment_method" if failed else "succeeded"
         intent["amount_received"] = 0 if failed else intent["amount"]
         event = {"object": "event", "id": flow["event"], "type": "payment_intent.payment_failed" if failed else "payment_intent.succeeded",
-                 "api_version": self.api_version, "created": int(time.time()), "data": {"object": intent}}
+                 "api_version": self.api_version, "created": int(time.time()), "livemode": False, "data": {"object": intent}}
         self.post_signed_event(event)
 
     def post_signed_event(self, event):
@@ -370,7 +370,7 @@ class Suite:
                 matches.append(summary["ID"])
         return matches
 
-    def assert_completed(self, flow, notification=True):
+    def assert_completed(self, flow, notification=True, expected_cart=None):
         actor = flow["actor"]
         for path in ["/api/v1/checkouts/" + flow["id"], "/api/v1/payments/" + flow["payment"],
                      "/api/v1/orders/" + flow["order"], "/api/v1/carts/" + flow["cart"]]:
@@ -385,10 +385,12 @@ class Suite:
         order = self.api("/api/v1/orders/" + flow["order"], actor=actor)
         cart = self.api("/api/v1/carts/" + flow["cart"], actor=actor)
         require(payment["status"] == "SUCCEEDED" and order["status"] == "PAID", "Paid state is inconsistent")
-        require(payment["amount"] == Decimal("12.3400") and order["totalAmount"] == Decimal("12.3400"), "Authoritative amount changed")
+        expected_amount = Decimal("12.3400") * flow.get("quantity", 1)
+        require(payment["amount"] == expected_amount and order["totalAmount"] == expected_amount, "Authoritative amount changed")
         require(order["items"][0]["productId"] == flow["product"]["id"] and
                 order["items"][0]["unitPrice"] == Decimal("12.3400"), "Immutable order snapshot changed")
-        require(not cart["items"], "Purchased Cart item was not consumed")
+        require({item["productId"]: item["quantity"] for item in cart["items"]} == (expected_cart or {}),
+                "Completed purchase changed unexpected Cart quantities")
         lines = self.rows("checkout", "SELECT reservation_id FROM checkout.checkout_lines WHERE checkout_id=" + literal(flow["id"]))
         reservation = self.rows("inventory", "SELECT * FROM inventory.inventory_reservations WHERE id=" + literal(lines[0]["reservation_id"]))
         require(len(reservation) == 1 and reservation[0]["status"] == "COMMITTED", "Inventory reservation not committed")
@@ -682,12 +684,59 @@ class Suite:
             require(self.sql("payment", "SELECT count(*) FROM payment.stripe_webhook_events WHERE payment_attempt_id=" + literal(main["payment"]) + ";") == "1", "Duplicate webhook ledger")
         with self.scenario("failed payment does not create successful fulfillment or confirmation"):
             self.webhook(cached, failed=True)
-            require(self.api("/api/v1/payments/" + cached["payment"], actor=self.buyer)["status"] == "FAILED", "Failed payment not terminal")
+            require(self.api("/api/v1/payments/" + cached["payment"], actor=self.buyer)["status"] == "FAILED", "Payment decline not recorded")
             require(self.public_state(cached) == "PAYMENT_PENDING" and not self.completion_event(cached)
                     and not self.payment_event(cached) and not self.notification(cached), "Failure invented successful fulfillment")
             require(self.api("/api/v1/orders/" + cached["order"], actor=self.buyer)["status"] == "CREATED"
                     and self.api("/api/v1/carts/" + cached["cart"], actor=self.buyer)["items"],
                     "Failed payment finalized an order or consumed its Cart")
+        with self.scenario("local cancellation cannot invalidate a checkout-linked order"):
+            self.api("/api/v1/orders/" + cached["order"] + "/cancel", "POST", actor=self.buyer, expected=409)
+            require(self.api("/api/v1/orders/" + cached["order"], actor=self.buyer)["status"] == "CREATED",
+                    "Local cancellation changed a checkout-linked order")
+        with self.scenario("same Intent recovers a decline and success survives delayed distinct events"):
+            resumed = self.api("/api/v1/checkouts", "POST", {"cartId": cached["cart"]}, self.buyer,
+                               headers={"Idempotency-Key": cached["key"]})
+            require(resumed["stripePaymentIntentId"] == cached["intent"] and resumed["paymentAttemptId"] == cached["payment"],
+                    "Decline retry replaced its payment identity")
+            cached["event"] = "evt_system_" + uuid.uuid4().hex
+            self.webhook(cached)
+            self.wait_sent(cached)
+            self.assert_completed(cached)
+            self.webhook({**cached, "event": "evt_system_" + uuid.uuid4().hex}, failed=True)
+            self.webhook({**cached, "event": "evt_system_" + uuid.uuid4().hex})
+            self.assert_completed(cached)
+            require(len(self.mail(cached)) == 1, "Distinct provider events duplicated confirmation mail")
+        for change in ["removed", "readded", "reduced", "increased", "restored", "unrelated"]:
+            with self.scenario("paid checkout preserves post-snapshot Cart edit: " + change):
+                purchased = self.product("cart-" + change, 5)
+                edited = self.checkout(self.buyer, purchased, "cart-" + change, quantity=3 if change == "reduced" else 1)
+                item_path = "/api/v1/carts/" + edited["cart"] + "/items/" + purchased["id"]
+                if change in ["removed", "readded"]:
+                    self.api(item_path, "DELETE", actor=self.buyer, expected=204)
+                if change == "readded":
+                    self.api("/api/v1/carts/" + edited["cart"] + "/items", "POST",
+                             {"productId": purchased["id"], "quantity": 1}, self.buyer)
+                if change == "increased":
+                    self.api("/api/v1/carts/" + edited["cart"] + "/items", "POST",
+                             {"productId": purchased["id"], "quantity": 2}, self.buyer)
+                if change == "reduced":
+                    self.api(item_path, "PUT", {"quantity": 1}, self.buyer)
+                if change == "restored":
+                    self.api(item_path, "PUT", {"quantity": 2}, self.buyer)
+                    self.api(item_path, "PUT", {"quantity": 1}, self.buyer)
+                if change == "unrelated":
+                    later = self.product("later-cart", 1)
+                    self.api("/api/v1/carts/" + edited["cart"] + "/items", "POST",
+                             {"productId": later["id"], "quantity": 1}, self.buyer)
+                contents = self.api("/api/v1/carts/" + edited["cart"], actor=self.buyer)["items"]
+                expected = {item["productId"]: item["quantity"] for item in contents
+                            if change != "unrelated" or item["productId"] != purchased["id"]}
+                self.webhook(edited)
+                self.wait_sent(edited)
+                self.assert_completed(edited, expected_cart=expected)
+                self.webhook(edited)
+                self.assert_completed(edited, expected_cart=expected)
         with self.scenario("two concurrent customer checkouts cannot oversell one unit"):
             limited = self.product("limited", 1)
             with ThreadPoolExecutor(max_workers=2) as executor:
@@ -815,18 +864,16 @@ class Suite:
             # A stopped Mailpit is ephemeral; down removes that process/inbox, not other data.
             pass
         self.sql("notification", "DELETE FROM notification.order_confirmations WHERE checkout_id IN (" + csv(checkouts) + ");")
-        self.sql("checkout", "DELETE FROM checkout.notification_outbox WHERE checkout_id IN (" + csv(checkouts) + "); DELETE FROM checkout.checkout_lines WHERE checkout_id IN (" + csv(checkouts) + "); DELETE FROM checkout.checkout_sessions WHERE id IN (" + csv(checkouts) + ");")
         self.sql("payment", "DELETE FROM payment.payment_outbox WHERE payment_attempt_id IN (" + csv(payments) + "); DELETE FROM payment.stripe_webhook_events WHERE payment_attempt_id IN (" + csv(payments) + "); DELETE FROM payment.payment_attempts WHERE id IN (" + csv(payments) + ");")
         self.sql("order", "DELETE FROM orders.order_items WHERE order_id IN (" + csv(orders) + "); DELETE FROM orders.orders WHERE id IN (" + csv(orders) + ");")
         self.sql("cart", "DELETE FROM cart.cart_consumptions WHERE checkout_id IN (" + csv(checkouts) + "); DELETE FROM cart.cart_items WHERE cart_id IN (" + csv(carts) + "); DELETE FROM cart.carts WHERE id IN (" + csv(carts) + ");")
         self.sql("inventory", "DELETE FROM inventory.cancelled_reservation_ids WHERE reservation_id IN (" + csv(reservations) + "); DELETE FROM inventory.inventory_reservations WHERE id IN (" + csv(reservations) + "); DELETE FROM inventory.inventory_items WHERE product_id IN (" + csv(products) + ");")
         self.sql("catalog", "DELETE FROM catalog.products WHERE id IN (" + csv(products) + "); DELETE FROM catalog.categories WHERE id IN (" + csv(categories) + ");")
         self.sql("identity", "DELETE FROM identity.refresh_tokens WHERE user_id IN (" + csv(users) + "); DELETE FROM identity.refresh_families WHERE user_id IN (" + csv(users) + "); DELETE FROM identity.user_roles WHERE user_id IN (" + csv(users) + "); DELETE FROM identity.users WHERE id IN (" + csv(users) + ");")
-        require(self.sql("checkout", "SELECT count(*) FROM checkout.checkout_sessions WHERE id IN (" + csv(checkouts) + ");") == "0", "Checkout fixture cleanup incomplete")
         require(self.sql("identity", "SELECT count(*) FROM identity.users WHERE id IN (" + csv(users) + ");") == "0", "Identity fixture cleanup incomplete")
         remaining = {
             "catalog": "SELECT (SELECT count(*) FROM catalog.products WHERE sku IN (" + csv(self.fixtures["skus"]) + ")) + (SELECT count(*) FROM catalog.categories WHERE slug IN (" + csv(self.fixtures["categorySlugs"]) + "));",
-            "inventory": "SELECT (SELECT count(*) FROM inventory.inventory_items WHERE product_id IN (" + csv(products) + ")) + (SELECT count(*) FROM inventory.inventory_reservations WHERE id IN (" + csv(reservations) + "));",
+            "inventory": "SELECT (SELECT count(*) FROM inventory.inventory_items WHERE product_id IN (" + csv(products) + ")) + (SELECT count(*) FROM inventory.inventory_reservations WHERE id IN (" + csv(reservations) + ")) + (SELECT count(*) FROM inventory.cancelled_reservation_ids WHERE reservation_id IN (" + csv(reservations) + "));",
             "cart": "SELECT (SELECT count(*) FROM cart.carts WHERE owner_user_id IN (" + csv(users) + ")) + (SELECT count(*) FROM cart.cart_consumptions WHERE checkout_id IN (" + csv(checkouts) + "));",
             "order": "SELECT count(*) FROM orders.orders WHERE checkout_id IN (" + csv(checkouts) + ");",
             "payment": "SELECT (SELECT count(*) FROM payment.payment_attempts WHERE checkout_id IN (" + csv(checkouts) + ")) + (SELECT count(*) FROM payment.payment_outbox WHERE checkout_id IN (" + csv(checkouts) + "));",
@@ -834,6 +881,16 @@ class Suite:
         }
         for service, query in remaining.items():
             require(self.sql(service, query) == "0", service + " fixture cleanup incomplete")
+        # Retain the Checkout identities needed to retry downstream cleanup until it succeeds.
+        checkout_ids = csv(checkouts)
+        self.sql("checkout", f"""
+            BEGIN;
+            DELETE FROM checkout.notification_outbox WHERE checkout_id IN ({checkout_ids});
+            DELETE FROM checkout.checkout_lines WHERE checkout_id IN ({checkout_ids});
+            DELETE FROM checkout.checkout_sessions WHERE id IN ({checkout_ids});
+            COMMIT;
+            """)
+        require(self.sql("checkout", "SELECT count(*) FROM checkout.checkout_sessions WHERE id IN (" + csv(checkouts) + ");") == "0", "Checkout fixture cleanup incomplete")
         self.fixtures["cleanupCompleted"] = True
         self.save_journal()
 
@@ -892,13 +949,19 @@ class Suite:
             self.execute([self.docker, "build", "--target", target, "--tag", image,
                           "--file", str(ASSETS / "payment-fixture" / "Dockerfile"), str(ROOT)], timeout=300)
 
-    def stripe_request(self, path, fields=None):
+    def stripe_request(self, path, fields=None, expected_status=200):
         require(self.external_key is not None and self.external_key.startswith("sk_test_"), "Only sandbox Stripe requests are allowed")
         data = urllib.parse.urlencode(fields).encode() if fields is not None else None
         req = urllib.request.Request("https://api.stripe.com/v1/" + path, data,
                                      {"Authorization": "Bearer " + self.external_key, "Stripe-Version": self.api_version})
         try:
-            with urllib.request.urlopen(req, timeout=30) as response:
+            try:
+                response = urllib.request.urlopen(req, timeout=30)
+            except urllib.error.HTTPError as rejection:
+                response = rejection
+            with response:
+                require(response.status == expected_status,
+                        f"Stripe sandbox returned HTTP {response.status}; expected {expected_status}; body withheld")
                 result = json.load(response)
         except (urllib.error.URLError, TimeoutError, ValueError) as failure:
             raise Failure("Stripe sandbox operation failed; provider details withheld; no live fallback") from failure
@@ -914,9 +977,42 @@ class Suite:
             product = self.product("sandbox", 1)
             flow = self.checkout(self.buyer, product, "sandbox")
             require(not flow["intent"].startswith("pi_system"), "External mode accidentally selected a fixture")
+            intent = self.stripe_request("payment_intents/" + flow["intent"])
+            require(intent.get("livemode") is False and intent["id"] == flow["intent"]
+                    and intent["amount"] == 1234 and intent["currency"] == "ron"
+                    and intent["metadata"].get("paymentAttemptId") == flow["payment"]
+                    and intent["metadata"].get("orderId") == flow["order"],
+                    "Sandbox Intent identity or money differs from the checkout")
+            provider_record = {"paymentIntentId": flow["intent"], "livemode": False,
+                               "amount": intent["amount"], "currency": intent["currency"]}
+            provider_report = self.directory / "provider-resources.json"
+            provider_report.write_text(json.dumps(provider_record, indent=2), encoding="utf-8")
+        with self.scenario("real Stripe decline leaves payment retryable without fulfillment"):
+            declined = self.stripe_request("payment_intents/" + flow["intent"] + "/confirm",
+                                           {"payment_method": "pm_card_visa_chargeDeclined", "return_url": self.gateway},
+                                           expected_status=402)
+            require(declined.get("error", {}).get("code") == "card_declined", "Expected a sandbox card decline")
+            intent = self.stripe_request("payment_intents/" + flow["intent"])
+            require(intent.get("livemode") is False and intent["status"] == "requires_payment_method"
+                    and intent["amount_received"] == 0, "Sandbox decline unexpectedly collected funds")
+            self.wait("verified sandbox decline", lambda: self.api("/api/v1/payments/" + flow["payment"], actor=self.buyer)["status"] == "FAILED")
+            require(self.public_state(flow) == "PAYMENT_PENDING" and not self.payment_event(flow)
+                    and self.api("/api/v1/orders/" + flow["order"], actor=self.buyer)["status"] == "CREATED"
+                    and self.api("/api/v1/carts/" + flow["cart"], actor=self.buyer)["items"],
+                    "Decline incorrectly fulfilled the checkout")
+        with self.scenario("same checkout and real Stripe Intent recover the declined confirmation"):
+            resumed = self.api("/api/v1/checkouts", "POST", {"cartId": flow["cart"]}, self.buyer,
+                               headers={"Idempotency-Key": flow["key"]})
+            require(resumed["stripePaymentIntentId"] == flow["intent"]
+                    and resumed["paymentAttemptId"] == flow["payment"], "Sandbox retry replaced payment identity")
             confirmed = self.stripe_request("payment_intents/" + flow["intent"] + "/confirm",
                                             {"payment_method": "pm_card_visa", "return_url": self.gateway})
-            require(confirmed["status"] == "succeeded", "Sandbox payment did not succeed")
+            require(confirmed.get("livemode") is False and confirmed["id"] == flow["intent"]
+                    and confirmed["status"] == "succeeded" and confirmed["amount_received"] == 1234,
+                    "Sandbox payment did not succeed with the expected identity and amount")
+            provider_record["status"] = confirmed["status"]
+            provider_record["recoveredAfterDecline"] = True
+            provider_report.write_text(json.dumps(provider_record, indent=2), encoding="utf-8")
             self.wait_sent(flow)
             self.assert_completed(flow)
             require(len(self.mail(flow)) == 1, "Sandbox confirmation mail missing/duplicated")
@@ -925,6 +1021,10 @@ class Suite:
             matching = [event for event in events["data"] if event["data"]["object"]["id"] == flow["intent"]]
             require(len(matching) == 1, "Exact sandbox success event not found")
             self.post_signed_event(matching[0])
+            failures = self.stripe_request("events?" + urllib.parse.urlencode({"type": "payment_intent.payment_failed", "limit": 20}))
+            declined_events = [event for event in failures["data"] if event["data"]["object"]["id"] == flow["intent"]]
+            require(len(declined_events) == 1, "Exact sandbox decline event not found")
+            self.post_signed_event(declined_events[0])
             self.assert_completed(flow)
             require(len(self.mail(flow)) == 1, "Provider replay duplicated mail")
         with self.scenario("sandbox system monitoring and private logs"):

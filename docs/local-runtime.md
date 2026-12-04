@@ -221,8 +221,12 @@ requires sandbox credentials; missing API/webhook settings fail on use before a
 new PaymentAttempt is stored. The Checkout remains resumable with its original
 key; configuration failure is not evidence that payment failed. To opt in, configure
 test-mode credentials privately and recreate Payment so it receives the new values.
-Never configure live keys or commit secrets. Run the Stripe CLI listener on the
-host forwarding to `http://localhost:18086/api/v1/payments/stripe/webhook`, with the
+Use a test-mode secret (`sk_test_`) or appropriately scoped restricted (`rk_test_`)
+server key. Never configure live keys or commit secrets.
+Payment rejects live/public/missing server keys before SDK use, and signed events
+must explicitly contain `livemode=false`; a valid signature alone does not establish
+test mode. Run the Stripe CLI listener on the host forwarding to
+`http://localhost:18086/api/v1/payments/stripe/webhook`, with the
 SDK-compatible event API version described in ADR 0005. Gateway intentionally does
 not route this webhook. Its raw-body signature verification is unchanged.
 
@@ -328,6 +332,23 @@ checked against the schema; execution awaits a working local Docker engine.
 
 Current execution limits and the release recommendation are in
 [the release review](public-release.md).
+
+### A paid checkout stops progressing
+
+1. Find the Checkout, PaymentAttempt and Order IDs in the owned resource views or
+   local correlation logs. Check the bound PaymentIntent in Stripe Test Mode and
+   confirm the amount, currency and received funds before diagnosing fulfillment.
+2. Check the Payment outbox result and current Checkout state. For a `PENDING`
+   outbox row, restore the failing service and follow the existing retry to the
+   next committed state. Inventory commitment, Order payment and Cart consumption
+   each use the identities stored in the checkout plan.
+3. If delivery is `FAILED` or Checkout is `FULFILLMENT_REQUIRED`, preserve the
+   evidence and review which reservations, order and cart operations committed.
+   The current project has no supported redrive for those states. Keep the
+   existing payment identity and leave the records available for reconciliation.
+
+See [ADR 0007](decisions/0007-reliable-payment-success-fulfillment.md) for the retry
+budget and [observability](observability.md) for the delivery metrics.
 
 ## Application rollback on the local stack
 

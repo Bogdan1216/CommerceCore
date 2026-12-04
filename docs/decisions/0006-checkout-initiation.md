@@ -2,7 +2,12 @@
 
 ## Status
 
-Accepted
+Accepted. This records the initiation milestone. ADRs
+[0007](0007-reliable-payment-success-fulfillment.md),
+[0010](0010-gateway-jwt-and-customer-ownership.md),
+[0011](0011-internal-service-oauth2.md) and
+[0013](0013-payment-order-and-cart-recovery.md) extend its fulfillment, security and
+payment-resumption rules; the historical limits below are not the current feature inventory.
 
 ## Context
 

@@ -99,6 +99,20 @@ public class PaymentAttempt {
         updatedAt = Instant.now();
     }
 
+    public void recordVerifiedStripeSuccess() {
+        if (status != PaymentStatus.SUCCEEDED) {
+            status = PaymentStatus.SUCCEEDED;
+            updatedAt = Instant.now();
+        }
+    }
+
+    public void recordVerifiedStripeFailure() {
+        // A decline is retryable on the same Intent; delayed failures cannot undo collected funds.
+        if (status == PaymentStatus.PENDING) {
+            markFailed();
+        }
+    }
+
     public void attachStripePaymentIntent(String paymentIntentId) {
         if (paymentIntentId == null || paymentIntentId.isBlank() || paymentIntentId.length() > 255) {
             throw new InvalidPaymentInputException("A nonblank Stripe PaymentIntent ID of at most 255 characters is required");

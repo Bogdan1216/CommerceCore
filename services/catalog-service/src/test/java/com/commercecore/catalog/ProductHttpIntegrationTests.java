@@ -159,10 +159,26 @@ class ProductHttpIntegrationTests {
                 VALID_REQUEST.replace(" Java-Book ", "s".repeat(201)),
                 VALID_REQUEST.replace("29.9000", "null"),
                 VALID_REQUEST.replace("29.9000", "-0.0001"),
+                VALID_REQUEST.replace("29.9000", "1.23456"),
+                VALID_REQUEST.replace("29.9000", "1000000000000000"),
                 VALID_REQUEST.replace("USD", "eur"),
                 VALID_REQUEST.replace("USD", "EU"),
                 VALID_REQUEST.replace("USD", "EURO"),
                 VALID_REQUEST.replace("USD", "E1R"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0.0001", "999999999999999.9999", "1.23000"})
+    void shouldPreserveExactlyRepresentablePrices(String price) throws IOException, InterruptedException {
+        String body = VALID_REQUEST.replace("CATEGORY_ID", createCategory().toString())
+                .replace("29.9000", price);
+
+        HttpResponse<String> response = post(body);
+
+        assertThat(response.statusCode()).isEqualTo(201);
+        UUID id = UUID.fromString(JsonPath.read(response.body(), "$.id"));
+        assertThat(productRepository.findById(id).orElseThrow().getPrice())
+                .isEqualByComparingTo(new BigDecimal(price));
     }
 
     @ParameterizedTest

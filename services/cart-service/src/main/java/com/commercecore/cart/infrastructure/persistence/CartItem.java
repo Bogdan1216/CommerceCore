@@ -31,6 +31,9 @@ public class CartItem {
     @Column(name = "quantity", nullable = false)
     private int quantity;
 
+    @Column(name = "revision", nullable = false)
+    private UUID revision;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -47,6 +50,7 @@ public class CartItem {
         this.cart = Objects.requireNonNull(cart, "cart must not be null");
         this.productId = Objects.requireNonNull(productId, "productId must not be null");
         this.quantity = quantity;
+        this.revision = UUID.randomUUID();
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
         this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt must not be null");
     }
@@ -65,6 +69,7 @@ public class CartItem {
     void changeQuantity(int quantity) {
         requirePositiveQuantity(quantity);
         this.quantity = quantity;
+        this.revision = UUID.randomUUID();
         this.updatedAt = Instant.now();
     }
 
@@ -84,6 +89,10 @@ public class CartItem {
 
     public int getQuantity() {
         return quantity;
+    }
+
+    public UUID getRevision() {
+        return revision;
     }
 
     public Instant getCreatedAt() {

@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class InternalCartConsumptionController {
-    public record PurchasedItem(UUID productId, int quantity) { }
+    public record PurchasedItem(UUID productId, int quantity, UUID revision) { }
     private final ConsumeCheckoutCartService service;
 
     public InternalCartConsumptionController(ConsumeCheckoutCartService service) {
@@ -25,6 +25,6 @@ public class InternalCartConsumptionController {
     public void consume(@PathVariable UUID cartId, @PathVariable UUID checkoutId,
             @RequestBody List<PurchasedItem> items) {
         service.consume(cartId, checkoutId, items.stream().map(item ->
-                item == null ? null : new ConsumeCheckoutCartService.PurchasedItem(item.productId(), item.quantity())).toList());
+                item == null ? null : new ConsumeCheckoutCartService.PurchasedItem(item.productId(), item.quantity(), item.revision())).toList());
     }
 }

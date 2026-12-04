@@ -68,6 +68,8 @@ class CheckoutIntegrationTests {
     private static final UUID CART = UUID.fromString("00000000-0000-0000-0000-000000000010");
     private static final UUID FIRST = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID SECOND = UUID.fromString("80000000-0000-0000-0000-000000000002");
+    private static final UUID FIRST_REVISION = UUID.randomUUID();
+    private static final UUID SECOND_REVISION = UUID.randomUUID();
 
     @Container
     @ServiceConnection
@@ -103,7 +105,7 @@ class CheckoutIntegrationTests {
         reservations.clear();
         when(carts.get(org.mockito.ArgumentMatchers.eq(CART), org.mockito.ArgumentMatchers.anyString())).thenAnswer(invocation -> {
             outsideTransaction();
-            return new CartClient.Cart(CART, List.of(new CartClient.Item(SECOND, 3), new CartClient.Item(FIRST, 2)));
+            return new CartClient.Cart(CART, List.of(new CartClient.Item(SECOND, 3, SECOND_REVISION), new CartClient.Item(FIRST, 2, FIRST_REVISION)));
         });
         when(catalog.get(FIRST)).thenReturn(new CatalogClient.Product(FIRST, "Authoritative first",
                 new BigDecimal("1.2345"), "RON"));
@@ -136,6 +138,7 @@ class CheckoutIntegrationTests {
         assertThat(plan.currency()).isEqualTo("RON");
         assertThat(plan.lines()).extracting(CheckoutLine::productId).containsExactly(FIRST, SECOND);
         assertThat(plan.lines()).extracting(CheckoutLine::quantity).containsExactly(2, 3);
+        assertThat(plan.lines()).extracting(CheckoutLine::cartItemRevision).containsExactly(FIRST_REVISION, SECOND_REVISION);
         assertThat(plan.lines()).extracting(CheckoutLine::productName)
                 .containsExactly("Authoritative first", "Authoritative second");
         assertThat(reservations).containsExactlyElementsOf(plan.lines());
@@ -312,7 +315,7 @@ class CheckoutIntegrationTests {
             outsideTransaction();
             planners.countDown();
             assertThat(planners.await(10, TimeUnit.SECONDS)).isTrue();
-            return new CartClient.Cart(CART, List.of(new CartClient.Item(SECOND, 3), new CartClient.Item(FIRST, 2)));
+            return new CartClient.Cart(CART, List.of(new CartClient.Item(SECOND, 3, null), new CartClient.Item(FIRST, 2, null)));
         }).when(carts).get(org.mockito.ArgumentMatchers.eq(CART), org.mockito.ArgumentMatchers.anyString());
         CompletableFuture<HttpResponse<String>> first = CompletableFuture.supplyAsync(() -> uncheckedPost("concurrent"));
         CompletableFuture<HttpResponse<String>> second = CompletableFuture.supplyAsync(() -> uncheckedPost("concurrent"));

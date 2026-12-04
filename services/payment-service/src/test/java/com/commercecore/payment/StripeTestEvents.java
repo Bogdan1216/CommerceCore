@@ -30,12 +30,14 @@ final class StripeTestEvents {
         intent.addProperty("object", "payment_intent");
         intent.addProperty("id", intentId);
         intent.addProperty("amount", amount);
+        intent.addProperty("amount_received", type.equals("payment_intent.succeeded") ? amount : 0L);
         intent.addProperty("currency", attempt.getCurrency().toLowerCase(java.util.Locale.ROOT));
         intent.add("metadata", metadata);
         JsonObject data = new JsonObject();
         data.add("object", intent);
         JsonObject event = new JsonObject();
         event.addProperty("object", "event");
+        event.addProperty("livemode", false);
         event.addProperty("id", eventId);
         event.addProperty("type", type);
         event.addProperty("api_version", Stripe.API_VERSION);

@@ -127,6 +127,9 @@ use, database outage and pending restart. It checks:
   Notification restart clearing its token cache and failing closed before recovery;
 - actual SMTP mail, duplicate signed webhook/event, no duplicate logical effects;
 - failed-payment behavior and two customers competing for one available unit;
+- recovery of a decline using the same PaymentIntent, delayed distinct webhook
+  events, denial of local checkout-order cancellation, and post-snapshot Cart edits
+  (removal, re-addition, reductions, additions, restored quantity and unrelated products);
 - PostgreSQL outage, safe DB-dependent errors/health, recovery without new schemas;
 - whole-stack down/up with SENT and PENDING rows, unchanged delivered attempt
   counts, owned resources accessible after login and eventual pending delivery;
@@ -163,7 +166,9 @@ there is no superuser test account or cross-service SQL join.
 The ignored `.local/system-tests/<run UUID>/fixtures.json` journals labels/UUIDs
 and idempotency keys, **never email/password/token/client secret/webhook payload**.
 Before cleanup the three asynchronous writers are stopped. Exact identities are
-discovered from this journal, and only their dependent rows are deleted. Mailpit
+discovered from this journal, and only their dependent rows are deleted. Checkout
+plans remain until all dependent databases have been cleaned and checked. A retry
+can then rediscover the reservation IDs if cleanup stops partway through. Mailpit
 cleanup submits only matching message IDs, never an empty ID list (which would
 delete everything). See the [Mailpit API](https://mailpit.axllent.org/docs/api-v1/).
 Normal developer data belongs to a different Compose project and is untouched.
@@ -200,11 +205,24 @@ Remove-Item Env:STRIPE_SECRET_KEY
 The separate `commercecore-system-stripe` project runs the **production** Payment
 image, without the fixture adapter. The runner privately captures the CLI signing
 secret, requires its event API version to match the installed SDK, initiates a
-customer Checkout, confirms exactly its printed/returned PaymentIntent with
-`pm_card_visa`, and awaits the real forwarded signed webhook through completion
-and Mailpit. The reference is kept in memory; secrets/full responses are not printed.
-One actual provider success event is retrieved and re-signed with that local
-listener secret for duplicate-delivery verification; no Payment DB state is edited.
+customer Checkout, and verifies the returned PaymentIntent's identity, metadata,
+amount and currency. It first confirms with `pm_card_visa_chargeDeclined`, requires
+HTTP 402 and a signed failure without fulfillment, then resumes the same Checkout
+and confirms the same Intent with `pm_card_visa`. It awaits the real forwarded
+signed success through completion and Mailpit. Only owned provider IDs and selected
+mode/status/money fields are recorded privately; secrets/full responses are not printed.
+Actual provider success and failure events are retrieved and re-signed with that
+local listener secret for duplicate/delayed replay verification; no Payment DB state
+is edited. This replays already-seen IDs; new-ID reordering and concurrent delivery
+are covered separately by SDK/PostgreSQL tests.
+
+Run the runner's HTTP safety and cleanup retry checks offline with this command.
+
+```powershell
+py -B -m unittest discover -s infrastructure/system-tests -p 'test_*.py'
+```
+
+Consult the [current audit](final-engineering-audit.md) for the real sandbox result.
 
 If no accepted sandbox key/session is available, do not fabricate a provider pass.
 Report the deterministic and external results separately. No test key, webhook

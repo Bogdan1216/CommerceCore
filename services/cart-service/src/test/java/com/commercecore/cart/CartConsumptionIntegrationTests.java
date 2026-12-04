@@ -6,6 +6,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +20,9 @@ import com.commercecore.cart.application.AddCartItemService;
 import com.commercecore.cart.application.ConsumeCheckoutCartService;
 import com.commercecore.cart.application.CreateCartService;
 import com.commercecore.cart.application.GetCartService;
+import com.commercecore.cart.application.RemoveCartItemService;
+import com.commercecore.cart.application.UpdateCartItemQuantityCommand;
+import com.commercecore.cart.application.UpdateCartItemQuantityService;
 import com.commercecore.cart.infrastructure.persistence.CartItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,14 +59,18 @@ class CartConsumptionIntegrationTests {
     private final GetCartService reader;
     private final ConsumeCheckoutCartService service;
     private final DataSource dataSource;
+    private final RemoveCartItemService remove;
+    private final UpdateCartItemQuantityService update;
     private UUID cart;
     private UUID checkout;
     private UUID product;
     private UUID unrelated;
+    private final Map<UUID, UUID> revisions = new HashMap<>();
 
     @Autowired
     CartConsumptionIntegrationTests(@LocalServerPort int port, JdbcTemplate jdbc, CreateCartService creator,
-            AddCartItemService add, GetCartService reader, ConsumeCheckoutCartService service, DataSource dataSource) {
+            AddCartItemService add, GetCartService reader, ConsumeCheckoutCartService service, DataSource dataSource,
+            RemoveCartItemService remove, UpdateCartItemQuantityService update) {
         this.port = port;
         this.jdbc = jdbc;
         this.creator = creator;
@@ -69,6 +78,35 @@ class CartConsumptionIntegrationTests {
         this.reader = reader;
         this.service = service;
         this.dataSource = dataSource;
+        this.remove = remove;
+        this.update = update;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"removed", "readded", "reduced", "increased", "restored"})
+    void shouldPreservePostSnapshotEditsWithoutBlockingPaidConsumption(String change) {
+        switch (change) {
+            case "removed" -> remove.remove(cart, product, TestIdentity.CUSTOMER);
+            case "readded" -> {
+                remove.remove(cart, product, TestIdentity.CUSTOMER);
+                add.add(new AddCartItemCommand(cart, product, 3), TestIdentity.CUSTOMER);
+            }
+            case "reduced" -> update.update(new UpdateCartItemQuantityCommand(cart, product, 1), TestIdentity.CUSTOMER);
+            case "increased" -> add.add(new AddCartItemCommand(cart, product, 2), TestIdentity.CUSTOMER);
+            case "restored" -> {
+                update.update(new UpdateCartItemQuantityCommand(cart, product, 1), TestIdentity.CUSTOMER);
+                update.update(new UpdateCartItemQuantityCommand(cart, product, 3), TestIdentity.CUSTOMER);
+            }
+            default -> throw new AssertionError("Unknown cart edit");
+        }
+        int editedQuantity = quantity(product);
+
+        assertThat(consume(cart, checkout, product, 3).statusCode()).isEqualTo(204);
+        assertThat(quantity(product)).isEqualTo(editedQuantity);
+        assertThat(quantity(unrelated)).isEqualTo(1);
+        assertThat(consume(cart, checkout, product, 3).statusCode()).isEqualTo(204);
+        assertThat(quantity(product)).isEqualTo(editedQuantity);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cart.cart_consumptions", Long.class)).isEqualTo(1);
     }
 
     @BeforeEach
@@ -81,6 +119,8 @@ class CartConsumptionIntegrationTests {
         unrelated = UUID.randomUUID();
         add.add(new AddCartItemCommand(cart, product, 3), TestIdentity.CUSTOMER);
         add.add(new AddCartItemCommand(cart, unrelated, 1), TestIdentity.CUSTOMER);
+        revisions.clear();
+        reader.getInternal(cart).getItems().forEach(item -> revisions.put(item.getProductId(), item.getRevision()));
     }
 
     @Test
@@ -100,10 +140,42 @@ class CartConsumptionIntegrationTests {
     }
 
     @Test
+    void shouldPreserveNewContentsWhenACompletedConsumptionIsReplayed() {
+        assertThat(consume(cart, checkout, product, 3).statusCode()).isEqualTo(204);
+        add.add(new AddCartItemCommand(cart, product, 4), TestIdentity.CUSTOMER);
+
+        assertThat(consume(cart, checkout, product, 3).statusCode()).isEqualTo(204);
+
+        assertThat(quantity(product)).isEqualTo(4);
+        assertThat(quantity(unrelated)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldCompleteLegacySnapshotsWithoutGuessingWhichCurrentQuantitiesWerePurchased() {
+        service.consume(cart, checkout, List.of(new ConsumeCheckoutCartService.PurchasedItem(product, 3, null)));
+        service.consume(cart, checkout, List.of(new ConsumeCheckoutCartService.PurchasedItem(product, 3, null)));
+
+        assertThat(quantity(product)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cart.cart_consumptions", Long.class)).isEqualTo(1);
+    }
+
+    @Test
+    void shouldConsumeUnchangedPurchasedLinesWhilePreservingProductsAddedAfterTheSnapshot() {
+        UUID addedLater = UUID.randomUUID();
+        add.add(new AddCartItemCommand(cart, addedLater, 4), TestIdentity.CUSTOMER);
+
+        assertThat(consume(cart, checkout, product, 3).statusCode()).isEqualTo(204);
+
+        assertThat(quantity(product)).isZero();
+        assertThat(quantity(addedLater)).isEqualTo(4);
+        assertThat(quantity(unrelated)).isEqualTo(1);
+    }
+
+    @Test
     void shouldTreatConsumptionLineOrderingAsTheSameImmutableRequest() {
         List<ConsumeCheckoutCartService.PurchasedItem> lines = List.of(
-                new ConsumeCheckoutCartService.PurchasedItem(product, 2),
-                new ConsumeCheckoutCartService.PurchasedItem(unrelated, 1));
+                new ConsumeCheckoutCartService.PurchasedItem(product, 2, revisions.get(product)),
+                new ConsumeCheckoutCartService.PurchasedItem(unrelated, 1, revisions.get(unrelated)));
         service.consume(cart, checkout, lines);
         service.consume(cart, checkout, List.of(lines.get(1), lines.get(0)));
         assertThat(quantity(product)).isEqualTo(1);
@@ -111,9 +183,10 @@ class CartConsumptionIntegrationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"quantity", "cart"})
+    @ValueSource(strings = {"quantity", "cart", "revision"})
     void shouldRejectConflictingConsumptionIdentity(String mismatch) {
         consume(cart, checkout, product, 2);
+        if (mismatch.equals("revision")) revisions.put(product, UUID.randomUUID());
         UUID requestedCart = mismatch.equals("cart") ? creator.create(TestIdentity.CUSTOMER).getId() : cart;
         assertThat(consume(requestedCart, checkout, product, mismatch.equals("quantity") ? 1 : 2).statusCode()).isEqualTo(409);
         assertThat(quantity(product)).isEqualTo(1);
@@ -121,12 +194,13 @@ class CartConsumptionIntegrationTests {
 
     @ParameterizedTest
     @ValueSource(strings = {"missing", "insufficient"})
-    void shouldRejectChangedCartWithoutRecordingOrPartiallyConsuming(String change) {
+    void shouldSkipMissingItemsButRejectImpossibleUnchangedQuantities(String change) {
         assertThat(consume(cart, checkout, change.equals("missing") ? UUID.randomUUID() : product, 4).statusCode())
-                .isEqualTo(409);
+                .isEqualTo(change.equals("missing") ? 204 : 409);
         assertThat(quantity(product)).isEqualTo(3);
         assertThat(quantity(unrelated)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM cart.cart_consumptions", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM cart.cart_consumptions", Long.class))
+                .isEqualTo(change.equals("missing") ? 1 : 0);
     }
 
     @Test
@@ -178,7 +252,8 @@ class CartConsumptionIntegrationTests {
             addition.get(30, TimeUnit.SECONDS);
             assertThat(consumption.get(30, TimeUnit.SECONDS).statusCode()).isEqualTo(204);
         }
-        assertThat(quantity(product)).isEqualTo(2);
+        // Consume first: one original unit plus the addition. Add first: preserve the entire edited line.
+        assertThat(quantity(product)).isIn(2, 4);
         assertThat(quantity(unrelated)).isEqualTo(1);
     }
 
@@ -203,11 +278,15 @@ class CartConsumptionIntegrationTests {
 
     private HttpResponse<String> consume(UUID cartId, UUID checkoutId, UUID productId, int quantity) {
         try {
-            String body = "[{\"productId\":\"" + productId + "\",\"quantity\":" + quantity + "}]";
+            UUID revision = revisions.get(productId);
+            String body = "[{\"productId\":\"" + productId + "\",\"quantity\":" + quantity
+                    + ",\"revision\":" + (revision == null ? "null" : "\"" + revision + "\"") + "}]";
             HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/internal/v1/carts/"
                     + cartId + "/consumptions/" + checkoutId)).timeout(Duration.ofSeconds(20))
                     .header("Authorization", "Bearer " + TestIdentity.serviceToken()).header("Content-Type", "application/json").PUT(HttpRequest.BodyPublishers.ofString(body)).build();
-            return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+            try (HttpClient client = HttpClient.newHttpClient()) {
+                return client.send(request, HttpResponse.BodyHandlers.ofString());
+            }
         } catch (java.io.IOException exception) {
             throw new java.io.UncheckedIOException(exception);
         } catch (InterruptedException exception) {

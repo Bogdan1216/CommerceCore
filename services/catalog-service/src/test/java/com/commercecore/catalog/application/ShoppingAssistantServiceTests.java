@@ -200,6 +200,15 @@ class ShoppingAssistantServiceTests {
                 .isInstanceOf(ShoppingAssistantException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldRejectBudgetsWhoseExponentOverflowsAnInteger(boolean minimum) {
+        BigDecimal excessiveBudget = new BigDecimal("1e2147483647");
+
+        assertThatThrownBy(() -> new Filters(List.of(), List.of(), minimum ? excessiveBudget : null,
+                minimum ? null : excessiveBudget, "RON")).isInstanceOf(ShoppingAssistantException.class);
+    }
+
     @Test
     void shouldNeverCarryOneConversationIntoAnUnrelatedRequest() {
         when(provider.interpret(anyString(), any())).thenReturn(intent(ShoppingIntent.Action.SEARCH, filters, List.of()));

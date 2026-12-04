@@ -38,6 +38,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 class CheckoutHttpClientTests {
     private final UUID cart = UUID.randomUUID();
     private final UUID product = UUID.randomUUID();
+    private final UUID revision = UUID.randomUUID();
 
     @Test
     void shouldReadTheExistingCartContract() {
@@ -49,8 +50,9 @@ class CheckoutHttpClientTests {
                 .andExpect(request -> assertThat(("Bearer " + token).equals(
                         request.getHeaders().getFirst("Authorization"))).isTrue())
                 .andRespond(withSuccess("{\"id\":\"" + cart + "\",\"items\":[{\"productId\":\"" + product
-                        + "\",\"quantity\":3}],\"createdAt\":\"2026-01-01T00:00:00Z\"}", MediaType.APPLICATION_JSON));
-        assertThat(client.get(cart, token).items()).containsExactly(new CartClient.Item(product, 3));
+                        + "\",\"quantity\":3,\"revision\":\"" + revision
+                        + "\"}],\"createdAt\":\"2026-01-01T00:00:00Z\"}", MediaType.APPLICATION_JSON));
+        assertThat(client.get(cart, token).items()).containsExactly(new CartClient.Item(product, 3, revision));
         server.verify();
     }
 
@@ -132,8 +134,9 @@ class CheckoutHttpClientTests {
         server.verify();
     }
 
-    @Test
-    void shouldInitializeTheSamePaymentIdentityAndRedactClientSecretFromDiagnostics() {
+    @ParameterizedTest
+    @ValueSource(strings = {"PENDING", "FAILED", "SUCCEEDED"})
+    void shouldInitializeTheSamePaymentIdentityAndRedactClientSecretFromDiagnostics(String status) {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         PaymentClient client = new PaymentClient(builder, "http://payment");
@@ -145,9 +148,10 @@ class CheckoutHttpClientTests {
                         """.formatted(session.customerId(), session.id(), session.orderId())))
                 .andRespond(withSuccess("""
                         {"paymentAttemptId":"%s","stripePaymentIntentId":"pi_httpTest","clientSecret":"test-only-token",
-                          "amount":3.7035,"currency":"RON","status":"PENDING"}
-                        """.formatted(session.paymentAttemptId()), MediaType.APPLICATION_JSON));
+                          "amount":3.7035,"currency":"RON","status":"%s"}
+                        """.formatted(session.paymentAttemptId(), status), MediaType.APPLICATION_JSON));
         PaymentClient.Result result = client.initialize(session);
+        assertThat(result.status()).isEqualTo(status);
         assertThat(result.clientSecret()).isEqualTo("test-only-token");
         assertThat(result.toString()).doesNotContain("test-only-token");
         server.verify();
@@ -164,7 +168,27 @@ class CheckoutHttpClientTests {
     }
 
     private CheckoutLine line() {
-        return new CheckoutLine(UUID.randomUUID(), product, "Catalog name", new BigDecimal("1.2345"), 3, UUID.randomUUID());
+        return new CheckoutLine(UUID.randomUUID(), product, "Catalog name", new BigDecimal("1.2345"), 3, UUID.randomUUID(), revision);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"identity", "amount", "currency"})
+    void shouldRejectDeclinedPaymentResponsesWhoseIdentityOrMoneyDiffersFromThePlan(String mismatch) {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        PaymentClient client = new PaymentClient(builder, "http://payment");
+        CheckoutSession session = session();
+        String response = """
+                {"paymentAttemptId":"%s","stripePaymentIntentId":"pi_httpTest","clientSecret":"test-only-token",
+                  "amount":%s,"currency":"%s","status":"FAILED"}
+                """.formatted(mismatch.equals("identity") ? UUID.randomUUID() : session.paymentAttemptId(),
+                        mismatch.equals("amount") ? "3.7036" : "3.7035", mismatch.equals("currency") ? "EUR" : "RON");
+        server.expect(requestTo("http://payment/internal/v1/payment-attempts/" + session.paymentAttemptId() + "/stripe-intent"))
+                .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> client.initialize(session)).isInstanceOf(CheckoutUnavailableException.class);
+
+        server.verify();
     }
 
     @Test
@@ -247,7 +271,8 @@ class CheckoutHttpClientTests {
         CheckoutSession session = session();
         server.expect(requestTo("http://cart/internal/v1/carts/" + session.cartId() + "/consumptions/" + session.id()))
                 .andExpect(method(HttpMethod.PUT))
-                .andExpect(content().json("[{\"productId\":\"" + product + "\",\"quantity\":3}]", JsonCompareMode.STRICT))
+                .andExpect(content().json("[{\"productId\":\"" + product + "\",\"quantity\":3,\"revision\":\""
+                        + revision + "\"}]", JsonCompareMode.STRICT))
                 .andRespond(withStatus(HttpStatus.NO_CONTENT));
         client.consumeCheckout(session);
         server.verify();

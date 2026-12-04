@@ -149,9 +149,10 @@ characters respectively. Slug is unique and preserved exactly.
 Required SKU/name/slug are nonblank, maximum 64/180/200 characters. Category must
 exist; SKU and slug are independently unique. Price is nonnegative; currency
 matches `[A-Z]{3}`. Description is nullable without a separate domain length cap;
-the request-body limit still applies. Database price storage has four fractional
-digits; PostgreSQL rounds excess fractional digits. Use representable prices;
-checkout/payment conversion rejects amounts that cannot be charged exactly in
+the request-body limit still applies. Price must fit `NUMERIC(19,4)` exactly:
+at most 15 integer digits and four fractional places, ignoring trailing zeros.
+Values requiring rounding or exceeding that range return HTTP 400.
+Checkout/payment conversion rejects amounts that cannot be charged exactly in
 the currency's Stripe charge units. No silent frontend price correction is allowed.
 
 `Product = {id: UUID, categoryId: UUID, sku: string, name: string, slug: string, description: string | null, price: decimal, currency: string, createdAt: Instant, updatedAt: Instant}`.
@@ -174,7 +175,12 @@ line's quantity; it is not a replace operation and is not retry-idempotent.
 rejects integer overflow. Remove the line to represent zero. There are at most
 100 distinct products per Cart; changing an existing line is still allowed.
 
-`Cart = {id: UUID, items: {productId: UUID, quantity: integer}[], createdAt: Instant, updatedAt: Instant}`.
+`Cart = {id: UUID, items: {productId: UUID, quantity: integer, revision: UUID}[], createdAt: Instant, updatedAt: Instant}`.
+Revision is opaque backend snapshot metadata, not an input to public Cart mutations.
+Checkout removes purchased quantities only from unchanged snapshot revisions.
+Edited/re-added lines and unrelated products remain untouched; legacy snapshots
+without revisions complete without deleting current Cart contents. Edited lines
+may retain quantities also present in the paid purchase.
 Cart stores references/quantities, not prices or stock promises; adding a reference
 does not reserve inventory or validate the live Catalog product. Checkout revalidates
 the live commercial snapshot. Cart creation returns a usable Location header;
@@ -240,11 +246,12 @@ temporary 5xx without assuming failure or resubmitting a new charge. Polling
 interval/UX budgets are frontend decisions, not new server guarantees.
 
 `PaymentAttempt = {id: UUID, orderId: UUID, amount: decimal, currency: string, status: "PENDING" | "SUCCEEDED" | "FAILED", createdAt: Instant, updatedAt: Instant}`.
-There is no public Payment create/update/succeed endpoint. A failed provider
-attempt is terminal in the current model: Checkout can remain PAYMENT_PENDING
-while PaymentAttempt is FAILED. A payment retry/cancellation/refund flow is not
-implemented; do not keep confirming a terminal attempt or advertise recovery
-that the API does not provide. Old unlinked attempts beyond Stripe's finite
+There is no public Payment create/update/succeed endpoint. FAILED records a declined
+confirmation, not an irreversible PaymentIntent outcome. While Checkout remains
+PAYMENT_PENDING, resume the same key to retrieve the existing bound Intent and retry
+payment details. Verified success can recover FAILED; delayed failures never
+downgrade SUCCEEDED. Replacement attempts, cancellation and refunds are not implemented.
+Old unlinked attempts beyond Stripe's finite
 idempotency window require reconciliation, not a fresh automatic provider create.
 
 ## Order
@@ -252,10 +259,10 @@ idempotency window require reconciliation, not a fresh automatic provider create
 `Order = {id: UUID, status: "CREATED" | "CANCELLED" | "PAID", currency: string, items: OrderItem[], totalAmount: decimal, createdAt: Instant, updatedAt: Instant}`.
 `OrderItem = {productId: UUID, productName: string, unitPrice: decimal, quantity: integer, lineTotal: decimal}`.
 Items are immutable backend commercial snapshots. No collection/history endpoint
-exists; use the Order UUID obtained from Checkout. Only CREATED can be cancelled.
-Cancellation is the existing local Order transition; it does not cancel Checkout,
-release its reservations, cancel Stripe or refund payment. Do not present it as a
-coordinated checkout-abandon/refund action. PAID/CANCELLED cancellation yields 409.
+exists; use the Order UUID obtained from Checkout. Only standalone CREATED orders
+can be cancelled. Every checkout-linked order rejects local cancellation with 409,
+including CREATED. Coordinated checkout/Stripe/Inventory cancellation and refunds
+are not implemented. PAID/CANCELLED cancellation also yields 409.
 
 ## Inventory administration
 
@@ -321,9 +328,9 @@ outbox or distributed transaction is implied.
 | Internal Order creation | Order UUID + Checkout UUID + immutable snapshots/customer | Same Order, no new items | 409 on mismatched immutable request | Checkout uniqueness, advisory locks, PK |
 | Internal PaymentAttempt creation | Attempt UUID + Checkout UUID + immutable customer/order/amount/currency | Same attempt/provider link | 409 on mismatched immutable request | Checkout uniqueness, advisory locks, PK |
 | Stripe PaymentIntent initialization | Attempt-derived provider idempotency key / stored intent ID | Retrieve linked intent; safe bounded-window creation replay | Reconciliation required for old ambiguous unlinked attempt | Unique provider ID plus finite provider idempotency window |
-| Stripe webhook | Provider event ID + payment identity/type | Already recorded event has no duplicate transition/outbox | Conflicting identity/type or terminal transition rejected | Locked attempt, unique ledger event ID, success/outbox in one local transaction |
+| Stripe webhook | Provider event ID + payment identity/type | Repeats and distinct valid events cannot repeat success/outbox; delayed failures cannot undo success | Conflicting identity/type/amount/currency rejected | Locked attempt, unique ledger event ID, success/outbox in one local transaction |
 | Payment fulfillment event | One success event per attempt; Checkout/Order/Attempt tuple | Forward-resume durable stages or completed no-op | Inconsistent tuple/state rejected | Unique outbox key/attempt, locked Checkout stages; claim-token fenced delivery |
-| Internal Cart consumption | Checkout UUID + Cart UUID + purchased quantities | No second subtraction | 409 on a changed Cart/purchase snapshot | Advisory Checkout lock, parent Cart lock, consumption PK/line ledger |
+| Internal Cart consumption | Checkout UUID + Cart UUID + purchased quantities/revisions | No second subtraction; edited/missing lines skipped | 409 on conflicting consumption identity or impossible unchanged quantities | Advisory Checkout lock, parent Cart lock, consumption PK/line ledger |
 | Checkout completion notification | Checkout UUID reused as event ID + immutable payload | One source event | Invalid completion cannot enqueue | Completion + unique source outbox insert in the same transaction |
 | Notification receipt | Event UUID + Checkout UUID + immutable order/customer/time | 202, including SENT/FAILED; does not reset delivery | 409 on identity/payload mismatch | Unique event/Checkout and transactional insert |
 
@@ -341,7 +348,7 @@ The implemented backend supports registration/login, paged Catalog browsing, an
 owned Cart, authoritative checkout initialization, Stripe test payment confirmation
 and owned status reads, logout and refresh. A frontend must retain its Cart,
 Checkout, Order and Payment UUIDs; account history/current-cart discovery, payment
-retry, coordinated cancellation and refunds are outside this API.
+replacement attempts, coordinated cancellation and refunds are outside this API.
 No additional backend endpoint is required for that defined first frontend journey.
 React and browser/full-product E2E are implemented; the release review distinguishes
 historical results from current checks. TLS/ingress, abuse controls, deployment origins, key and

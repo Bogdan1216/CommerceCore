@@ -85,6 +85,9 @@ public class Order {
     }
 
     public void cancel() {
+        if (checkoutId != null) {
+            throw new InvalidOrderStateException("Checkout orders require coordinated cancellation");
+        }
         if (status != OrderStatus.CREATED) {
             throw new InvalidOrderStateException("Only a created order can be cancelled");
         }

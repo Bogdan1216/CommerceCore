@@ -254,7 +254,8 @@ class CartHttpIntegrationTests {
         assertThat(Instant.parse((String) cart.get("updatedAt"))).isNotNull();
         List<Map<String, Object>> items = JsonPath.read(response.body(), "$.items");
         assertThat(items).allSatisfy(item -> {
-            assertThat(item.keySet()).containsExactlyInAnyOrder("productId", "quantity");
+            assertThat(item.keySet()).containsExactlyInAnyOrder("productId", "quantity", "revision");
+            assertThat(UUID.fromString((String) item.get("revision"))).isNotNull();
             assertThat(UUID.fromString((String) item.get("productId"))).isNotNull();
             assertThat((Integer) item.get("quantity")).isPositive();
         });
